@@ -1,0 +1,365 @@
+import React, { useEffect, useLayoutEffect, useRef } from 'react';
+import {
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Circle,
+  SquareCheck,
+  Trash2,
+} from 'lucide-react';
+import type { OutlineBlock } from '../types';
+
+export interface BlockRowActions {
+  onToggleDone: (blockId: string) => void;
+  onToggleKind: (blockId: string) => void;
+  onToggleCollapse: (blockId: string) => void;
+  onChangeContent: (blockId: string, content: string) => void;
+  onEnterKey: (blockId: string, beforeCursor: string, afterCursor: string) => void;
+  onBackspaceEmpty: (blockId: string) => void;
+  onIndent: (blockId: string) => void;
+  onOutdent: (blockId: string) => void;
+  onMoveVertical: (blockId: string, direction: 'up' | 'down') => void;
+  onFocusAdjacent: (blockId: string, direction: 'prev' | 'next') => void;
+  onDeleteSubtree: (blockId: string) => void;
+  onTagClick: (tag: string) => void;
+}
+
+interface BlockRowProps {
+  block: OutlineBlock;
+  depth: number;
+  focusedBlockId: string | null;
+  onFocusBlock: (blockId: string | null) => void;
+  actions: BlockRowActions;
+}
+
+function renderInlineMarkdown(
+  text: string,
+  onTagClick: (tag: string) => void
+): React.ReactNode {
+  if (!text) return null;
+
+  const tokenRe =
+    /(`[^`]+`|\*\*[^*]+\*\*|\[\[[^\]]+\]\]|https?:\/\/[^\s]+|#[\p{L}\p{N}_/-]+)/gu;
+  const parts: React.ReactNode[] = [];
+  let lastIdx = 0;
+  let key = 0;
+
+  for (const match of text.matchAll(tokenRe)) {
+    const idx = match.index ?? 0;
+    if (idx > lastIdx) {
+      parts.push(text.slice(lastIdx, idx));
+    }
+    const token = match[0];
+    if (token.startsWith('`') && token.endsWith('`')) {
+      parts.push(
+        <code key={key++} className="inline-code">
+          {token.slice(1, -1)}
+        </code>
+      );
+    } else if (token.startsWith('**') && token.endsWith('**')) {
+      parts.push(
+        <strong key={key++} className="inline-strong">
+          {token.slice(2, -2)}
+        </strong>
+      );
+    } else if (token.startsWith('[[') && token.endsWith(']]')) {
+      parts.push(
+        <span key={key++} className="inline-wikilink">
+          {token.slice(2, -2)}
+        </span>
+      );
+    } else if (token.startsWith('http://') || token.startsWith('https://')) {
+      parts.push(
+        <a
+          key={key++}
+          href={token}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-link"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {token}
+        </a>
+      );
+    } else if (token.startsWith('#')) {
+      const tagName = token.slice(1);
+      parts.push(
+        <button
+          key={key++}
+          type="button"
+          className="inline-tag"
+          onClick={(e) => {
+            e.stopPropagation();
+            onTagClick(tagName);
+          }}
+        >
+          {token}
+        </button>
+      );
+    } else {
+      parts.push(token);
+    }
+    lastIdx = idx + token.length;
+  }
+
+  if (lastIdx < text.length) {
+    parts.push(text.slice(lastIdx));
+  }
+  return parts;
+}
+
+export const BlockRow: React.FC<BlockRowProps> = ({
+  block,
+  depth,
+  focusedBlockId,
+  onFocusBlock,
+  actions,
+}) => {
+  const isTopLevel = depth === 0;
+  const isTopTask = isTopLevel && block.kind === 'task';
+  const isDone = isTopTask && block.done;
+  const isFocused = focusedBlockId === block.id;
+  const hasChildren = block.children.length > 0;
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useLayoutEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight}px`;
+  }, [block.content, isFocused]);
+
+  useEffect(() => {
+    if (isFocused && textareaRef.current) {
+      const el = textareaRef.current;
+      if (document.activeElement !== el) {
+        el.focus();
+        const len = el.value.length;
+        el.setSelectionRange(len, len);
+      }
+    }
+  }, [isFocused]);
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    const el = e.currentTarget;
+
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      if (e.shiftKey) {
+        actions.onOutdent(block.id);
+      } else {
+        actions.onIndent(block.id);
+      }
+      return;
+    }
+
+    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && isTopLevel) {
+      e.preventDefault();
+      actions.onToggleDone(block.id);
+      return;
+    }
+
+    if ((e.metaKey || e.ctrlKey) && e.key === '.' && isTopLevel) {
+      e.preventDefault();
+      actions.onToggleKind(block.id);
+      return;
+    }
+
+    if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+      e.preventDefault();
+      actions.onMoveVertical(block.id, e.key === 'ArrowUp' ? 'up' : 'down');
+      return;
+    }
+
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      const start = el.selectionStart ?? block.content.length;
+      const end = el.selectionEnd ?? block.content.length;
+      const before = block.content.slice(0, start);
+      const after = block.content.slice(end);
+      actions.onEnterKey(block.id, before, after);
+      return;
+    }
+
+    if (e.key === 'Backspace' && block.content.length === 0) {
+      e.preventDefault();
+      actions.onBackspaceEmpty(block.id);
+      return;
+    }
+
+    if (e.key === 'ArrowUp' && !e.shiftKey && !e.altKey) {
+      const beforeCursor = block.content.slice(0, el.selectionStart ?? 0);
+      if (!beforeCursor.includes('\n')) {
+        e.preventDefault();
+        actions.onFocusAdjacent(block.id, 'prev');
+      }
+      return;
+    }
+
+    if (e.key === 'ArrowDown' && !e.shiftKey && !e.altKey) {
+      const afterCursor = block.content.slice(el.selectionEnd ?? block.content.length);
+      if (!afterCursor.includes('\n')) {
+        e.preventDefault();
+        actions.onFocusAdjacent(block.id, 'next');
+      }
+      return;
+    }
+
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      el.blur();
+      onFocusBlock(null);
+    }
+  };
+
+  return (
+    <div
+      className={`block-node ${isDone ? 'is-done' : ''} ${isFocused ? 'is-focused' : ''}`}
+      data-depth={depth}
+    >
+      <div className="block-row">
+        <button
+          type="button"
+          className={`collapse-btn ${hasChildren ? 'has-children' : 'is-hidden'}`}
+          onClick={() => hasChildren && actions.onToggleCollapse(block.id)}
+          title={block.collapsed ? '展开' : '折叠'}
+          tabIndex={-1}
+          aria-label={block.collapsed ? '展开' : '折叠'}
+        >
+          {block.collapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
+        </button>
+
+        {isTopTask ? (
+          <button
+            type="button"
+            className={`checkbox-btn ${isDone ? 'checked' : ''}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              actions.onToggleDone(block.id);
+            }}
+            title={isDone ? '单击取消完成' : '单击标记完成 (Ctrl+Enter)'}
+            aria-label={isDone ? '取消完成' : '标记完成'}
+            aria-pressed={isDone}
+          >
+            {isDone ? <Check size={12} strokeWidth={3} /> : null}
+          </button>
+        ) : isTopLevel ? (
+          <button
+            type="button"
+            className="bullet-btn interactive"
+            onClick={(e) => {
+              e.stopPropagation();
+              actions.onToggleKind(block.id);
+            }}
+            title="普通条目（单击切换为勾选框）"
+            aria-label="切换为勾选框"
+          >
+            <span className="bullet-dot" />
+          </button>
+        ) : (
+          <span className="bullet-static" aria-hidden="true">
+            <span className="bullet-dot" />
+          </span>
+        )}
+
+        <div
+          className="block-content-wrap"
+          onClick={() => {
+            if (!isFocused) onFocusBlock(block.id);
+          }}
+        >
+          {isFocused || block.content.length === 0 ? (
+            <textarea
+              ref={textareaRef}
+              rows={1}
+              value={block.content}
+              placeholder={
+                isTopLevel
+                  ? '输入事项，Enter 新建，Tab 缩进写进展或纪要…'
+                  : '记录进展、纪要或提示词（Shift+Enter 换行）…'
+              }
+              className="block-textarea"
+              onFocus={() => onFocusBlock(block.id)}
+              onBlur={() => {
+                setTimeout(() => {
+                  if (document.activeElement?.tagName !== 'TEXTAREA') {
+                    onFocusBlock(null);
+                  }
+                }, 0);
+              }}
+              onChange={(e) => actions.onChangeContent(block.id, e.target.value)}
+              onKeyDown={handleKeyDown}
+            />
+          ) : (
+            <div
+              className="block-display"
+              role="textbox"
+              tabIndex={0}
+              onFocus={() => onFocusBlock(block.id)}
+            >
+              {renderInlineMarkdown(block.content, actions.onTagClick)}
+            </div>
+          )}
+
+          {block.collapsed && hasChildren && (
+            <span className="collapsed-count" title="已折叠子项">
+              +{block.children.length}
+            </span>
+          )}
+        </div>
+
+        <div className="block-actions">
+          {isTopLevel && (
+            <button
+              type="button"
+              className="row-action-btn"
+              onClick={(e) => {
+                e.stopPropagation();
+                actions.onToggleKind(block.id);
+              }}
+              title={isTopTask ? '切换为普通圆点 (Ctrl+.)' : '切换为勾选框 (Ctrl+.)'}
+            >
+              {isTopTask ? <Circle size={13} /> : <SquareCheck size={13} />}
+            </button>
+          )}
+          <button
+            type="button"
+            className="row-action-btn danger"
+            onClick={(e) => {
+              e.stopPropagation();
+              actions.onDeleteSubtree(block.id);
+            }}
+            title="删除"
+          >
+            <Trash2 size={13} />
+          </button>
+        </div>
+      </div>
+
+      {hasChildren && !block.collapsed && (
+        <div className="block-children">
+          <button
+            type="button"
+            className="indent-guide"
+            onClick={() => actions.onToggleCollapse(block.id)}
+            title="点击折叠"
+            aria-label="折叠"
+            tabIndex={-1}
+          />
+          <div className="block-children-list">
+            {block.children.map((child) => (
+              <BlockRow
+                key={child.id}
+                block={child}
+                depth={depth + 1}
+                focusedBlockId={focusedBlockId}
+                onFocusBlock={onFocusBlock}
+                actions={actions}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
