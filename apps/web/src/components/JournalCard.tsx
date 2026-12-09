@@ -2,7 +2,7 @@ import React from 'react';
 import { CheckCheck, Copy, Plus } from 'lucide-react';
 import type { OutlineBlock } from '../types';
 import { formatJournalHeading } from '../utils/date';
-import { filterBlocks } from '../utils/tree';
+import { filterBlocks } from '../utils/flatTree';
 import { BlockRow, type BlockRowActions } from './BlockRow';
 
 interface JournalCardProps {

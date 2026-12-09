@@ -1,14 +1,9 @@
 import type { OutlineBlock } from '../types';
-
-let idSeq = 0;
-export function createBlockId(): string {
-  idSeq += 1;
-  return `blk_${Date.now().toString(36)}_${idSeq.toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-}
+import { createUlid } from './id';
 
 export function createBlock(partial?: Partial<OutlineBlock>): OutlineBlock {
   return {
-    id: partial?.id ?? createBlockId(),
+    id: partial?.id ?? createUlid(),
     content: partial?.content ?? '',
     kind: partial?.kind ?? 'task',
     done: partial?.done ?? false,
@@ -55,7 +50,6 @@ export function parseMarkdownToBlocks(markdown: string): OutlineBlock[] {
 
     const match = line.match(/^([ \t]*)[-*+]\s+(.*)$/);
     if (!match) {
-      // Append continuation lines (e.g. multiline prompt text) to the latest block
       if (stack.length > 0) {
         const lastEntry = stack[stack.length - 1];
         const continuation = stripLeadingColumns(line, lastEntry.indent + 2);
@@ -93,7 +87,6 @@ export function parseMarkdownToBlocks(markdown: string): OutlineBlock[] {
         kind = 'task';
         done = checkboxMatch[1].toLowerCase() === 'x';
       } else {
-        // Nested levels are always clean notes
         kind = 'note';
         done = false;
       }
@@ -121,28 +114,43 @@ export function parseMarkdownToBlocks(markdown: string): OutlineBlock[] {
   return roots;
 }
 
-function serializeNodes(blocks: OutlineBlock[], depth: number, out: string[]): void {
+function serializeNodes(
+  blocks: OutlineBlock[],
+  depth: number,
+  out: string[],
+  includeCollapsedComments: boolean
+): void {
   const indent = '  '.repeat(depth);
   for (const block of blocks) {
     const isTopTask = depth === 0 && block.kind === 'task';
     const prefix = isTopTask ? (block.done ? '- [x] ' : '- [ ] ') : '- ';
-    const collapsedSuffix = block.collapsed && block.children.length > 0 ? ' <!-- collapsed=1 -->' : '';
+    const collapsedSuffix =
+      includeCollapsedComments && block.collapsed && block.children.length > 0
+        ? ' <!-- collapsed=1 -->'
+        : '';
     const contentLines = block.content.split('\n');
     out.push(`${indent}${prefix}${contentLines[0]}${collapsedSuffix}`);
     for (let i = 1; i < contentLines.length; i++) {
       out.push(`${indent}  ${contentLines[i]}`);
     }
     if (block.children.length > 0) {
-      serializeNodes(block.children, depth + 1, out);
+      serializeNodes(block.children, depth + 1, out, includeCollapsedComments);
     }
   }
 }
 
-export function serializeBlocksToMarkdown(blocks: OutlineBlock[], dateKey?: string): string {
+/**
+ * Exports clean Markdown without HTML comments by default (AI-friendly & readable).
+ */
+export function serializeBlocksToMarkdown(
+  blocks: OutlineBlock[],
+  dateKey?: string,
+  options?: { includeCollapsedComments?: boolean }
+): string {
   const lines: string[] = [];
   if (dateKey) {
     lines.push(`# ${dateKey}`, '');
   }
-  serializeNodes(blocks, 0, lines);
+  serializeNodes(blocks, 0, lines, options?.includeCollapsedComments ?? false);
   return `${lines.join('\n')}\n`;
 }

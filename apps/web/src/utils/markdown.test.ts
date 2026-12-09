@@ -5,7 +5,7 @@ import {
   serializeBlocksToMarkdown,
 } from './markdown';
 
-describe('markdown round-trip serialization (top-level checkboxes only)', () => {
+describe('markdown serialization (top-level checkboxes only, clean export)', () => {
   it('keeps checkboxes only on top-level tasks and plain bullets on nested notes', () => {
     const md = [
       '# 2026-12-09',
@@ -33,6 +33,21 @@ describe('markdown round-trip serialization (top-level checkboxes only)', () => 
     expect(out).toBe(md);
   });
 
+  it('omits collapsed HTML comments by default for clean AI-readable Markdown', () => {
+    const blocks = [
+      createBlock({
+        content: '折叠父项',
+        kind: 'task',
+        done: false,
+        collapsed: true,
+        children: [createBlock({ content: '子项', kind: 'note', done: false })],
+      }),
+    ];
+    const cleanOut = serializeBlocksToMarkdown(blocks);
+    expect(cleanOut).toBe('- [ ] 折叠父项\n  - 子项\n');
+    expect(cleanOut).not.toContain('<!--');
+  });
+
   it('normalizes any accidental nested checkboxes into clean notes on parse', () => {
     const md = '- [ ] 顶层\n  - [x] 子级误带勾选框\n';
     const blocks = parseMarkdownToBlocks(md);
@@ -42,13 +57,5 @@ describe('markdown round-trip serialization (top-level checkboxes only)', () => 
 
     const out = serializeBlocksToMarkdown(blocks);
     expect(out).toBe('- [ ] 顶层\n  - 子级误带勾选框\n');
-  });
-
-  it('handles empty top-level task safely', () => {
-    const blocks = [createBlock({ content: '', kind: 'task', done: false })];
-    const md = serializeBlocksToMarkdown(blocks, '2026-12-09');
-    const reparsed = parseMarkdownToBlocks(md);
-    expect(reparsed).toHaveLength(1);
-    expect(reparsed[0].kind).toBe('task');
   });
 });

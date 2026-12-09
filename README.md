@@ -1,24 +1,35 @@
 # Daily Outline
 
-一个极简的类 Logseq 连续日志流原型：**仅最高级条目带单击勾选框**，次一级及以下保持纯净的大纲圆点，适合早晨列 Todo、白天缩进记进度/纪要/提示词、晚上在当天底部另起一点写明日计划。
+极简、Local-First 的三端个人日志大纲（Windows / Ubuntu / Android），支持 `工作 / 生活` 双空间隔离、离线 IndexedDB 缓存与块级云端增量同步。
 
-## 核心设计
+## 仓库结构
 
-* **仅顶层支持单击勾选 Done**：最高级条目默认带勾选框，单击即可标记完成或取消（无需输入 `TODO`）；如需顶层纯分组（例如「明天计划」），按 `Ctrl + .` 或点图标即可切换为普通圆点。
-* **次一级及以下纯粹无污染**：`Tab` 缩进后自动成为普通大纲圆点，无勾选框与状态统计，适合随手记录进展、会议纪要或多行提示词（`Shift + Enter` 行内换行）；`Shift + Tab` 升回顶层自动恢复为可勾选条目。
-* **轻量化界面**：连续日期日志流 + 迷你月历定位 + `#标签` 筛选，去掉进度条、完成率统计和强制顺延流程。
-* **本地纯文本 Markdown 实时同步**：直接读写 `data/journals/YYYY-MM-DD.md`（`- [ ]` / `- [x]` 表示顶层可勾选条目，`- ` 表示缩进子项或纯备注）。
-
-## 快速开始
-
-```bash
-npm install
-npm run dev
+```text
+daily-outline/
+├── apps/
+│   ├── web/        # 核心前端（Vite + React + TS + IndexedDB + SyncEngine）
+│   ├── desktop/    # (Phase 4) Tauri v2 桌面壳（Windows / Ubuntu）
+│   └── android/    # (Phase 3) Capacitor Android 壳
+├── server/         # (Phase 2) 家庭服务器同步后端（FastAPI + SQLite + Markdown 导出）
+└── docs/
+    └── architecture.md
 ```
 
-默认运行在 `http://127.0.0.1:5178`。
+## 快速启动（开发）
+
+需要 Node.js 22+（在 `tqs-fortress` 上位于 `~/.nvm/versions/node/v22.23.2/bin`）：
 
 ```bash
-npm test       # 单元测试
-npm run build  # 类型检查与构建
+npm run dev      # 启动本地前端 (http://localhost:5178)
+npm test         # 运行单元测试 (Vitest + fake-indexeddb)
+npm run build    # 类型检查并构建 apps/web/dist
 ```
+
+## 核心快捷键
+
+- `Alt + 1` / `Alt + 2`：切换 `工作` / `生活` 空间
+- 单击顶层勾选框 / `Ctrl + Enter`：切换完成状态（仅 `depth === 0` 带勾选框）
+- `Ctrl + .`：顶层条目在勾选框与普通圆点间切换
+- `Tab` / `Shift + Tab`：缩进为子级圆点 / 升级
+- `Shift + Enter`：行内换行
+- `Alt + ↑` / `Alt + ↓`：同级上下移动
