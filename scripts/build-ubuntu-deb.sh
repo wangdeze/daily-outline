@@ -1,9 +1,15 @@
 #!/usr/bin/env bash
 # Build Ubuntu .deb desktop client (Tauri v2) on tqs-fortress
+# Uses `tauri build --no-bundle` + `dpkg-deb` to avoid GitHub gstreamer-plugin download stalls.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+DESKTOP_DIR="$REPO_DIR/apps/desktop"
+TAURI_DIR="$DESKTOP_DIR/src-tauri"
+VERSION="1.0.0"
+ARCH="amd64"
+PKG_NAME="daily-outline"
 
 if [ -d "$HOME/.nvm/versions/node/v22.23.2/bin" ]; then
   export PATH="$HOME/.nvm/versions/node/v22.23.2/bin:$PATH"
@@ -20,14 +26,68 @@ echo "[1/3] Building shared web frontend..."
 cd "$REPO_DIR"
 npm run build
 
-echo "[2/3] Building Tauri v2 Ubuntu .deb package..."
-cd "$REPO_DIR/apps/desktop"
+echo "[2/3] Compiling Tauri v2 release binary..."
+cd "$DESKTOP_DIR"
 if [ ! -d node_modules ]; then
   npm install --legacy-peer-deps --registry=https://registry.npmmirror.com --no-audit --no-fund
 fi
-npm run build:deb
+npx tauri build --no-bundle
 
-echo "[3/3] Copying .deb to release/..."
+BIN_PATH="$TAURI_DIR/target/release/$PKG_NAME"
+if [ ! -x "$BIN_PATH" ]; then
+  echo "Expected binary not found at $BIN_PATH" >&2
+  exit 1
+fi
+
+echo "[3/3] Packaging standard Ubuntu .deb via dpkg-deb..."
+STAGE_DIR="$(mktemp -d)"
+chmod 755 "$STAGE_DIR"
+trap 'rm -rf "$STAGE_DIR"' EXIT
+
+mkdir -p \
+  "$STAGE_DIR/DEBIAN" \
+  "$STAGE_DIR/usr/bin" \
+  "$STAGE_DIR/usr/share/applications" \
+  "$STAGE_DIR/usr/share/icons/hicolor/32x32/apps" \
+  "$STAGE_DIR/usr/share/icons/hicolor/128x128/apps" \
+  "$STAGE_DIR/usr/share/icons/hicolor/256x256/apps" \
+  "$STAGE_DIR/usr/share/icons/hicolor/512x512/apps"
+
+install -m 755 "$BIN_PATH" "$STAGE_DIR/usr/bin/$PKG_NAME"
+install -m 644 "$TAURI_DIR/icons/32x32.png" "$STAGE_DIR/usr/share/icons/hicolor/32x32/apps/$PKG_NAME.png"
+install -m 644 "$TAURI_DIR/icons/128x128.png" "$STAGE_DIR/usr/share/icons/hicolor/128x128/apps/$PKG_NAME.png"
+install -m 644 "$TAURI_DIR/icons/128x128@2x.png" "$STAGE_DIR/usr/share/icons/hicolor/256x256/apps/$PKG_NAME.png"
+install -m 644 "$TAURI_DIR/icons/icon.png" "$STAGE_DIR/usr/share/icons/hicolor/512x512/apps/$PKG_NAME.png"
+
+cat > "$STAGE_DIR/usr/share/applications/$PKG_NAME.desktop" <<'EOF'
+[Desktop Entry]
+Name=Daily Outline
+Comment=Local-first daily journal outliner with Work/Life spaces
+Exec=daily-outline
+Icon=daily-outline
+Terminal=false
+Type=Application
+Categories=Office;Utility;
+StartupWMClass=daily-outline
+EOF
+chmod 644 "$STAGE_DIR/usr/share/applications/$PKG_NAME.desktop"
+
+INSTALLED_KB="$(du -sk "$STAGE_DIR/usr" | awk '{print $1}')"
+cat > "$STAGE_DIR/DEBIAN/control" <<EOF
+Package: $PKG_NAME
+Version: $VERSION
+Section: utils
+Priority: optional
+Architecture: $ARCH
+Installed-Size: $INSTALLED_KB
+Depends: libwebkit2gtk-4.1-0, libgtk-3-0
+Maintainer: tqs <tqs@tqs.homes>
+Description: Daily Outline — Local-first daily journal outliner
+ Minimalist daily outliner with Work/Life dual spaces, IndexedDB offline cache,
+ and incremental cloud sync.
+EOF
+
 mkdir -p "$REPO_DIR/release"
-cp -f "$REPO_DIR/apps/desktop/src-tauri/target/release/bundle/deb/"*.deb "$REPO_DIR/release/"
-ls -lh "$REPO_DIR/release/"*.deb
+OUT_DEB="$REPO_DIR/release/${PKG_NAME}_${VERSION}_${ARCH}.deb"
+dpkg-deb --root-owner-group --build "$STAGE_DIR" "$OUT_DEB"
+ls -lh "$OUT_DEB"
