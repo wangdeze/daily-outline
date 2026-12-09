@@ -25,6 +25,7 @@ import { TopBar } from './components/TopBar';
 import { Sidebar } from './components/Sidebar';
 import { JournalCard } from './components/JournalCard';
 import { SyncModal } from './components/SyncModal';
+import { MobileKeyboardBar } from './components/MobileKeyboardBar';
 import type { BlockRowActions } from './components/BlockRow';
 
 export const App: React.FC = () => {
@@ -50,6 +51,7 @@ export const App: React.FC = () => {
   const [focusedBlockId, setFocusedBlockId] = useState<string | null>(null);
   const [copiedDate, setCopiedDate] = useState<string | null>(null);
   const [syncModalOpen, setSyncModalOpen] = useState(false);
+  const [mobileCalendarOpen, setMobileCalendarOpen] = useState(false);
   const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
   const feedbackTimerRef = useRef<number | null>(null);
 
@@ -61,6 +63,10 @@ export const App: React.FC = () => {
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem('daily-outline:theme', theme);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      meta.setAttribute('content', theme === 'dark' ? '#141619' : '#f8f7f4');
+    }
   }, [theme]);
 
   const reloadFromDb = useCallback(async () => {
@@ -358,6 +364,22 @@ export const App: React.FC = () => {
     [focusedBlockId, journals, mutateDay]
   );
 
+  const focusedRecord = useMemo(() => {
+    if (!focusedBlockId) return null;
+    return (
+      allRecords.find(
+        (r) => r.id === focusedBlockId && r.space === space && r.deletedAt === null
+      ) ?? null
+    );
+  }, [allRecords, focusedBlockId, space]);
+
+  const handleDismissKeyboard = useCallback(() => {
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    setFocusedBlockId(null);
+  }, []);
+
   return (
     <div className="app-shell" data-space={space}>
       <TopBar
@@ -373,6 +395,7 @@ export const App: React.FC = () => {
         saveFeedback={saveFeedback}
         onManualSync={() => void handleManualSaveAndSync()}
         onOpenSyncSettings={() => setSyncModalOpen(true)}
+        onOpenMobileCalendar={() => setMobileCalendarOpen(true)}
         onJumpToday={() => ensureAndJumpDate(todayKey)}
         onCreateEarlierDay={handleCreateEarlierDay}
       />
@@ -401,17 +424,80 @@ export const App: React.FC = () => {
           )}
         </main>
 
-        <Sidebar
-          key={space}
-          todayKey={todayKey}
-          selectedDate={selectedDate}
-          journals={journals}
-          allTags={allTags}
-          activeTag={activeTag}
-          onSelectDate={ensureAndJumpDate}
-          onSelectTag={setActiveTag}
-        />
+        <div className="desktop-sidebar-wrap">
+          <Sidebar
+            key={space}
+            todayKey={todayKey}
+            selectedDate={selectedDate}
+            journals={journals}
+            allTags={allTags}
+            activeTag={activeTag}
+            onSelectDate={ensureAndJumpDate}
+            onSelectTag={setActiveTag}
+          />
+        </div>
       </div>
+
+      {mobileCalendarOpen && (
+        <div
+          className="mobile-sheet-backdrop"
+          onClick={() => setMobileCalendarOpen(false)}
+        >
+          <div
+            className="mobile-sheet"
+            role="dialog"
+            aria-modal="true"
+            aria-label="月历与标签"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mobile-sheet-handle" />
+            <Sidebar
+              key={`mobile-${space}`}
+              todayKey={todayKey}
+              selectedDate={selectedDate}
+              journals={journals}
+              allTags={allTags}
+              activeTag={activeTag}
+              onSelectDate={(dateKey) => {
+                ensureAndJumpDate(dateKey);
+                setMobileCalendarOpen(false);
+              }}
+              onSelectTag={(tag) => {
+                setActiveTag(tag);
+                setMobileCalendarOpen(false);
+              }}
+            />
+          </div>
+        </div>
+      )}
+
+      <MobileKeyboardBar
+        visible={focusedRecord !== null}
+        isTopLevel={focusedRecord?.parentId === null}
+        kind={focusedRecord?.kind ?? 'note'}
+        onIndent={() => {
+          if (focusedRecord) {
+            mutateDay(focusedRecord.dateKey, (dayRecords) =>
+              indentBlockFlat(dayRecords, focusedRecord.id)
+            );
+          }
+        }}
+        onOutdent={() => {
+          if (focusedRecord) {
+            mutateDay(focusedRecord.dateKey, (dayRecords) =>
+              outdentBlockFlat(dayRecords, focusedRecord.id)
+            );
+          }
+        }}
+        onToggleKind={() => {
+          if (focusedRecord) {
+            mutateDay(focusedRecord.dateKey, (dayRecords) =>
+              toggleKindFlat(dayRecords, focusedRecord.id)
+            );
+          }
+        }}
+        onDismiss={handleDismissKeyboard}
+      />
 
       <SyncModal
         open={syncModalOpen}

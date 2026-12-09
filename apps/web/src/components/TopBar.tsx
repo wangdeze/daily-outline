@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Calendar,
   CalendarPlus,
   CheckSquare,
   Cloud,
@@ -24,6 +25,7 @@ interface TopBarProps {
   saveFeedback: string | null;
   onManualSync: () => void;
   onOpenSyncSettings: () => void;
+  onOpenMobileCalendar: () => void;
   onJumpToday: () => void;
   onCreateEarlierDay: () => void;
 }
@@ -65,6 +67,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   saveFeedback,
   onManualSync,
   onOpenSyncSettings,
+  onOpenMobileCalendar,
   onJumpToday,
   onCreateEarlierDay,
 }) => {
@@ -212,6 +215,15 @@ export const TopBar: React.FC<TopBarProps> = ({
       </div>
 
       <div className="topbar-right">
+        <button
+          type="button"
+          className="nav-btn icon-only mobile-cal-btn"
+          onClick={onOpenMobileCalendar}
+          title="月历与标签"
+          aria-label="打开月历与标签"
+        >
+          <Calendar size={15} />
+        </button>
         <button type="button" className="nav-btn today-nav" onClick={onJumpToday}>
           今天
         </button>

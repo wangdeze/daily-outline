@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Daily Outline</string>
+    <string name="title_activity_main">Daily Outline</string>
+    <string name="package_name">homes.tqs.dailyoutline</string>
+    <string name="custom_url_scheme">homes.tqs.dailyoutline</string>
+</resources>

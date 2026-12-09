@@ -23,7 +23,7 @@ const FALLBACK_POLL_MS = 180_000;
 export type FlushOutcome = 'synced' | 'local' | 'offline' | 'error';
 
 export function getDefaultServerUrl(): string {
-  if (typeof window !== 'undefined') {
+  if (import.meta.env.DEV && typeof window !== 'undefined') {
     const host = window.location.hostname;
     if (host === 'localhost' || host === '127.0.0.1') {
       return window.location.origin;

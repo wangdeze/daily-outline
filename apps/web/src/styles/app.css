@@ -1149,3 +1149,161 @@ button {
     transform: translateY(0);
   }
 }
+
+/* Phase 3 Mobile Responsive, Bottom Sheet Calendar & Soft-Keyboard Toolbar */
+.topbar {
+  padding-top: calc(10px + env(safe-area-inset-top, 0px));
+}
+
+.mobile-cal-btn {
+  display: none;
+}
+
+.mobile-kb-bar {
+  display: none;
+}
+
+.mobile-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: rgba(15, 18, 22, 0.38);
+  backdrop-filter: blur(3px);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.mobile-sheet {
+  width: 100%;
+  max-width: 520px;
+  max-height: 78vh;
+  overflow-y: auto;
+  background: var(--bg-page);
+  border-top-left-radius: 18px;
+  border-top-right-radius: 18px;
+  border-top: 1px solid var(--border-soft);
+  padding: 10px 16px calc(20px + env(safe-area-inset-bottom, 0px));
+  box-shadow: 0 -10px 32px rgba(0, 0, 0, 0.18);
+}
+
+.mobile-sheet-handle {
+  width: 38px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--border-strong);
+  margin: 0 auto 12px;
+}
+
+.mobile-sheet .sidebar {
+  position: static;
+}
+
+.mobile-sheet .sidebar-hints {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  .desktop-sidebar-wrap {
+    display: none;
+  }
+
+  .mobile-cal-btn {
+    display: inline-flex;
+  }
+
+  .brand-name {
+    display: none;
+  }
+
+  .topbar {
+    gap: 8px;
+    padding: calc(8px + env(safe-area-inset-top, 0px)) 12px 8px;
+  }
+
+  .topbar-center {
+    order: 3;
+    width: 100%;
+  }
+
+  .search-box {
+    width: 100%;
+  }
+
+  .search-input,
+  .search-input:focus {
+    width: 100%;
+  }
+
+  .workspace-grid {
+    padding: 14px 12px calc(96px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .journal-card {
+    padding: 14px 14px 12px;
+    border-radius: 12px;
+  }
+
+  /* Expand top-level checkbox hit area to 34x34px while keeping 18x18px crisp visual */
+  .checkbox-btn {
+    position: relative;
+  }
+
+  .checkbox-btn::before {
+    content: '';
+    position: absolute;
+    inset: -8px;
+  }
+
+  .block-children {
+    padding-left: 20px;
+  }
+
+  .indent-guide {
+    left: 11px;
+  }
+
+  .mobile-kb-bar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 45;
+    display: flex;
+    align-items: center;
+    justify-content: space-around;
+    height: calc(40px + env(safe-area-inset-bottom, 0px));
+    padding: 0 8px env(safe-area-inset-bottom, 0px);
+    background: var(--bg-card);
+    border-top: 1px solid var(--border-soft);
+    box-shadow: 0 -4px 14px rgba(0, 0, 0, 0.08);
+  }
+
+  .mobile-kb-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    height: 30px;
+    padding: 0 10px;
+    border: none;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--text-primary);
+    font-size: 12.5px;
+    font-weight: 500;
+  }
+
+  .mobile-kb-btn:active {
+    background: var(--bg-subtle);
+  }
+
+  .mobile-kb-btn:disabled {
+    opacity: 0.35;
+  }
+
+  .mobile-kb-done {
+    color: var(--accent);
+    font-weight: 650;
+  }
+}

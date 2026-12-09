@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Cloud, CloudOff, X } from 'lucide-react';
 import type { SyncStateSnapshot } from '../types';
+import { getDefaultDeviceName } from '../platform/adapter';
 import { localDb } from '../services/db';
 import { getDefaultServerUrl, syncEngine } from '../services/syncEngine';
 
@@ -16,7 +17,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
   onClose,
 }) => {
   const [serverUrl, setServerUrl] = useState(getDefaultServerUrl());
-  const [deviceName, setDeviceName] = useState('Web-Client');
+  const [deviceName, setDeviceName] = useState(() => getDefaultDeviceName());
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);

@@ -6,6 +6,9 @@
     "build": "npm --prefix apps/web run build",
     "preview": "npm --prefix apps/web run preview",
     "test": "npm --prefix apps/web run test",
+    "build:deb": "bash scripts/build-ubuntu-deb.sh",
+    "build:apk": "bash scripts/build-android-apk.sh debug",
+    "build:apk:release": "bash scripts/build-android-apk.sh release",
     "deploy:server": "bash server/scripts/deploy-prod.sh",
     "deploy:web": "bash scripts/deploy-web-aliyun.sh",
     "deploy:all": "bash scripts/deploy-all.sh"
