@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   CalendarPlus,
   CheckSquare,
+  Cloud,
   Moon,
   RefreshCw,
   Search,
@@ -21,6 +22,7 @@ interface TopBarProps {
   onToggleTheme: () => void;
   syncSnapshot: SyncStateSnapshot;
   onManualSync: () => void;
+  onOpenSyncSettings: () => void;
   onJumpToday: () => void;
   onCreateEarlierDay: () => void;
 }
@@ -60,6 +62,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleTheme,
   syncSnapshot,
   onManualSync,
+  onOpenSyncSettings,
   onJumpToday,
   onCreateEarlierDay,
 }) => {
@@ -134,17 +137,30 @@ export const TopBar: React.FC<TopBarProps> = ({
                   <span className="sync-popover-err">{syncSnapshot.lastError}</span>
                 )}
               </div>
-              {syncSnapshot.connected && (
+              <div className="sync-popover-actions">
+                {syncSnapshot.connected && (
+                  <button
+                    type="button"
+                    className="sync-now-btn"
+                    onClick={onManualSync}
+                    disabled={syncSnapshot.status === 'syncing'}
+                  >
+                    <RefreshCw size={12} />
+                    <span>立即同步</span>
+                  </button>
+                )}
                 <button
                   type="button"
-                  className="sync-now-btn"
-                  onClick={onManualSync}
-                  disabled={syncSnapshot.status === 'syncing'}
+                  className="sync-settings-btn"
+                  onClick={() => {
+                    setPopoverOpen(false);
+                    onOpenSyncSettings();
+                  }}
                 >
-                  <RefreshCw size={12} />
-                  <span>立即同步</span>
+                  <Cloud size={12} />
+                  <span>{syncSnapshot.connected ? '同步设置' : '连接服务器'}</span>
                 </button>
-              )}
+              </div>
             </div>
           )}
         </div>

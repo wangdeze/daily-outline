@@ -24,6 +24,7 @@ import { syncEngine } from './services/syncEngine';
 import { TopBar } from './components/TopBar';
 import { Sidebar } from './components/Sidebar';
 import { JournalCard } from './components/JournalCard';
+import { SyncModal } from './components/SyncModal';
 import type { BlockRowActions } from './components/BlockRow';
 
 export const App: React.FC = () => {
@@ -48,6 +49,7 @@ export const App: React.FC = () => {
   const [selectedDate, setSelectedDate] = useState<string | null>(todayKey);
   const [focusedBlockId, setFocusedBlockId] = useState<string | null>(null);
   const [copiedDate, setCopiedDate] = useState<string | null>(null);
+  const [syncModalOpen, setSyncModalOpen] = useState(false);
 
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     const saved = localStorage.getItem('daily-outline:theme');
@@ -338,6 +340,7 @@ export const App: React.FC = () => {
         onToggleTheme={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
         syncSnapshot={syncSnapshot}
         onManualSync={() => void syncEngine.syncNow()}
+        onOpenSyncSettings={() => setSyncModalOpen(true)}
         onJumpToday={() => ensureAndJumpDate(todayKey)}
         onCreateEarlierDay={handleCreateEarlierDay}
       />
@@ -377,6 +380,12 @@ export const App: React.FC = () => {
           onSelectTag={setActiveTag}
         />
       </div>
+
+      <SyncModal
+        open={syncModalOpen}
+        syncSnapshot={syncSnapshot}
+        onClose={() => setSyncModalOpen(false)}
+      />
     </div>
   );
 };

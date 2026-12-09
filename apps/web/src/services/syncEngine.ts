@@ -9,16 +9,31 @@ export interface SyncResponsePayload {
   remoteChanges: RemoteBlockChange[];
 }
 
+export interface LoginResult {
+  ok: boolean;
+  error?: string;
+}
+
 type SyncListener = (snapshot: SyncStateSnapshot) => void;
 type RemoteAppliedListener = () => void;
 
 const SYNC_DEBOUNCE_MS = 1500;
 const FALLBACK_POLL_MS = 60_000;
 
+export function getDefaultServerUrl(): string {
+  if (typeof window !== 'undefined') {
+    const host = window.location.hostname;
+    if (host === 'localhost' || host === '127.0.0.1') {
+      return window.location.origin;
+    }
+  }
+  return 'https://outline.tqs.homes';
+}
+
 /**
  * Local-First incremental sync engine.
- * Operates cleanly in `local` mode when no server token is configured (Phase 1),
- * and automatically syncs against `POST /api/sync` once connected (Phase 2+).
+ * Operates cleanly in `local` mode when no server token is configured,
+ * and automatically syncs against `POST /api/sync` once connected.
  */
 export class SyncEngine {
   private readonly db: LocalDatabase;
@@ -132,6 +147,75 @@ export class SyncEngine {
     });
   }
 
+  async login(
+    rawServerUrl: string,
+    deviceName: string,
+    password: string
+  ): Promise<LoginResult> {
+    const serverUrl = rawServerUrl.trim().replace(/\/+$/, '');
+    const cleanDeviceName = deviceName.trim() || 'Daily-Outline-Client';
+    if (!serverUrl || !password) {
+      return { ok: false, error: '请填写服务器地址和口令' };
+    }
+
+    try {
+      const deviceId = await this.db.ensureDeviceId();
+      const resp = await fetch(`${serverUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          password,
+          deviceName: cleanDeviceName,
+          deviceId,
+        }),
+      });
+
+      if (resp.status === 401) {
+        return { ok: false, error: '口令不正确' };
+      }
+      if (resp.status === 429) {
+        return { ok: false, error: '尝试次数过多，请稍后再试' };
+      }
+      if (!resp.ok) {
+        return { ok: false, error: `服务器返回错误 (HTTP ${resp.status})` };
+      }
+
+      const data = (await resp.json()) as {
+        ok: boolean;
+        token?: string;
+        deviceId?: string;
+      };
+      if (!data.ok || !data.token) {
+        return { ok: false, error: '登录响应异常' };
+      }
+
+      await this.adapter.setAuthToken(data.token);
+      await this.db.setKv('serverUrl', serverUrl);
+      await this.db.setKv('deviceName', cleanDeviceName);
+      if (data.deviceId) {
+        await this.db.setKv('deviceId', data.deviceId);
+      }
+
+      await this.refreshLocalState();
+      await this.syncNow();
+      return { ok: true };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : '无法连接服务器',
+      };
+    }
+  }
+
+  async disconnect(): Promise<void> {
+    await this.adapter.setAuthToken(null);
+    this.emit({
+      connected: false,
+      status: 'local',
+      lastError: null,
+    });
+  }
+
   notifyLocalEdit(): void {
     void this.db.getOutboxCount().then((pendingCount) => {
       if (!this.state.connected) {
@@ -217,6 +301,18 @@ export class SyncEngine {
           changes,
         }),
       });
+
+      if (resp.status === 401) {
+        await this.adapter.setAuthToken(null);
+        const pendingCount = await this.db.getOutboxCount();
+        this.emit({
+          connected: false,
+          pendingCount,
+          status: 'error',
+          lastError: '设备登录已失效，请重新连接',
+        });
+        return false;
+      }
 
       if (!resp.ok) {
         throw new Error(`HTTP ${resp.status}`);
