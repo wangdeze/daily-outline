@@ -135,6 +135,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       <div className="sidebar-hints">
         <span><kbd>Alt + 1 / 2</kbd> 工作 / 生活空间</span>
+        <span><kbd>Ctrl + S</kbd> 立即保存并同步</span>
         <span><kbd>单击方框</kbd> 切换 Done</span>
         <span><kbd>Tab / ⇧Tab</kbd> 缩进 / 升级</span>
         <span><kbd>Ctrl + .</kbd> 顶层圆点 / 方框</span>

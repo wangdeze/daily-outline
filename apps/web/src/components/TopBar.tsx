@@ -21,6 +21,7 @@ interface TopBarProps {
   theme: 'light' | 'dark';
   onToggleTheme: () => void;
   syncSnapshot: SyncStateSnapshot;
+  saveFeedback: string | null;
   onManualSync: () => void;
   onOpenSyncSettings: () => void;
   onJumpToday: () => void;
@@ -61,6 +62,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   theme,
   onToggleTheme,
   syncSnapshot,
+  saveFeedback,
   onManualSync,
   onOpenSyncSettings,
   onJumpToday,
@@ -126,6 +128,12 @@ export const TopBar: React.FC<TopBarProps> = ({
           >
             <span className={`sync-dot status-${syncSnapshot.status}`} />
           </button>
+
+          {saveFeedback && (
+            <span className="save-feedback-pill" role="status" aria-live="polite">
+              {saveFeedback}
+            </span>
+          )}
 
           {popoverOpen && (
             <div className="sync-popover" role="dialog" aria-label="同步状态">

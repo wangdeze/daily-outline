@@ -16,7 +16,8 @@ CREATE TABLE IF NOT EXISTS blocks (
     content      TEXT NOT NULL DEFAULT '',
     updated_at   INTEGER NOT NULL,
     deleted_at   INTEGER,
-    server_rev   INTEGER NOT NULL
+    server_rev   INTEGER NOT NULL,
+    last_device_id TEXT NOT NULL DEFAULT ''
 );
 
 CREATE INDEX IF NOT EXISTS idx_blocks_space_date ON blocks(space, date_key);
@@ -54,6 +55,14 @@ def init_db(db_path: Path) -> None:
     conn = get_connection(db_path)
     try:
         conn.executescript(SCHEMA_SQL)
+        cols = {
+            str(row["name"])
+            for row in conn.execute("PRAGMA table_info(blocks)").fetchall()
+        }
+        if "last_device_id" not in cols:
+            conn.execute(
+                "ALTER TABLE blocks ADD COLUMN last_device_id TEXT NOT NULL DEFAULT ''"
+            )
     finally:
         conn.close()
 

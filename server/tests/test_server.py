@@ -274,3 +274,70 @@ def test_concurrent_content_edit_preserves_older_text_as_child_note(tmp_path: Pa
     md = (data_dir / "work" / "2026-12-09.md").read_text(encoding="utf-8")
     assert "B端更新的版本" in md
     assert "[冲突副本] A端改后的版本" in md
+
+
+def test_same_device_never_self_conflicts_even_with_stale_base_rev(tmp_path: Path) -> None:
+    client, data_dir = make_client(tmp_path)
+    token = client.post(
+        "/api/auth/login", json={"password": "secret123", "deviceName": "Web"}
+    ).json()["token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    # Push v1 from devA
+    r1 = client.post(
+        "/api/sync",
+        headers=headers,
+        json={
+            "deviceId": "devA",
+            "sinceRev": 0,
+            "changes": [
+                {
+                    "id": "same1",
+                    "space": "work",
+                    "dateKey": "2026-12-09",
+                    "parentId": None,
+                    "sortKey": "a0",
+                    "kind": "task",
+                    "done": False,
+                    "collapsed": False,
+                    "content": "正在打字第一段",
+                    "updatedAt": 1000,
+                    "deletedAt": None,
+                    "baseRev": 0,
+                }
+            ],
+        },
+    )
+    assert r1.status_code == 200
+
+    # Push v2 from the SAME devA with stale baseRev=0 -> must fast-forward with 0 conflicts
+    r2 = client.post(
+        "/api/sync",
+        headers=headers,
+        json={
+            "deviceId": "devA",
+            "sinceRev": 1,
+            "changes": [
+                {
+                    "id": "same1",
+                    "space": "work",
+                    "dateKey": "2026-12-09",
+                    "parentId": None,
+                    "sortKey": "a0",
+                    "kind": "task",
+                    "done": False,
+                    "collapsed": False,
+                    "content": "正在打字第一段补充完整",
+                    "updatedAt": 2000,
+                    "deletedAt": None,
+                    "baseRev": 0,
+                }
+            ],
+        },
+    )
+    assert r2.status_code == 200
+    assert r2.json()["conflicts"] == []
+    md = (data_dir / "work" / "2026-12-09.md").read_text(encoding="utf-8")
+    assert "正在打字第一段补充完整" in md
+    assert "冲突副本" not in md
+

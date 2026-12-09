@@ -17,8 +17,10 @@ export interface LoginResult {
 type SyncListener = (snapshot: SyncStateSnapshot) => void;
 type RemoteAppliedListener = () => void;
 
-const SYNC_DEBOUNCE_MS = 1500;
-const FALLBACK_POLL_MS = 60_000;
+const SYNC_DEBOUNCE_MS = 6000;
+const FALLBACK_POLL_MS = 180_000;
+
+export type FlushOutcome = 'synced' | 'local' | 'offline' | 'error';
 
 export function getDefaultServerUrl(): string {
   if (typeof window !== 'undefined') {
@@ -98,6 +100,11 @@ export class SyncEngine {
       }),
       this.adapter.onForeground(() => {
         void this.syncNow();
+      }),
+      this.adapter.onBackground(() => {
+        if (this.state.connected && this.state.pendingCount > 0) {
+          void this.flushNow();
+        }
       })
     );
 
@@ -232,6 +239,25 @@ export class SyncEngine {
         void this.syncNow();
       }, SYNC_DEBOUNCE_MS);
     });
+  }
+
+  async flushNow(): Promise<FlushOutcome> {
+    if (this.debounceTimer) {
+      clearTimeout(this.debounceTimer);
+      this.debounceTimer = null;
+    }
+    const [serverUrl, token] = await Promise.all([
+      this.db.getKv<string>('serverUrl'),
+      this.adapter.getAuthToken(),
+    ]);
+    if (!serverUrl || !token) {
+      return 'local';
+    }
+    if (!this.adapter.isOnline()) {
+      return 'offline';
+    }
+    const ok = await this.syncNow();
+    return ok ? 'synced' : 'error';
   }
 
   async syncNow(): Promise<boolean> {

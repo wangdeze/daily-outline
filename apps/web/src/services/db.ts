@@ -112,14 +112,24 @@ export class LocalDatabase {
     const outboxStore = tx.objectStore('outbox');
 
     for (const record of changed) {
-      await blocksStore.put(record);
+      const existingBlock = await blocksStore.get(record.id);
+      const authoritativeBaseRev = existingBlock
+        ? existingBlock.baseRev
+        : record.baseRev;
+      const persisted: BlockRecord = {
+        ...record,
+        baseRev: authoritativeBaseRev,
+      };
+      await blocksStore.put(persisted);
       if (queueForSync) {
-        const existing = await outboxStore.get(record.id);
-        const baseRev = existing ? existing.baseRev : record.baseRev;
+        const existingOutbox = await outboxStore.get(record.id);
+        const baseRev = existingOutbox
+          ? existingOutbox.baseRev
+          : authoritativeBaseRev;
         await outboxStore.put({
           blockId: record.id,
           baseRev,
-          record,
+          record: { ...persisted, baseRev },
           queuedAt,
         });
       }
@@ -150,13 +160,23 @@ export class LocalDatabase {
     const kvStore = tx.objectStore('kv');
 
     for (const id of acceptedIds) {
+      const local = await blocksStore.get(id);
+      if (local && local.baseRev < currentRev) {
+        await blocksStore.put({ ...local, baseRev: currentRev });
+      }
       const entry = await outboxStore.get(id);
       const sentAt = sentQueuedAtById[id] ?? 0;
-      if (entry && entry.queuedAt <= sentAt) {
-        await outboxStore.delete(id);
-        const local = await blocksStore.get(id);
-        if (local) {
-          await blocksStore.put({ ...local, baseRev: currentRev });
+      if (entry) {
+        if (entry.queuedAt <= sentAt) {
+          await outboxStore.delete(id);
+        } else {
+          // User kept typing while sync was in flight: preserve newer edit and advance baseRev
+          const nextRev = Math.max(entry.baseRev, currentRev);
+          await outboxStore.put({
+            ...entry,
+            baseRev: nextRev,
+            record: { ...entry.record, baseRev: nextRev },
+          });
         }
       }
     }

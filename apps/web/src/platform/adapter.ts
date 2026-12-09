@@ -7,6 +7,7 @@ export interface PlatformAdapter {
   isOnline(): boolean;
   onOnlineChange(cb: (online: boolean) => void): () => void;
   onForeground(cb: () => void): () => void;
+  onBackground(cb: () => void): () => void;
 }
 
 const TOKEN_STORAGE_KEY = 'daily-outline:auth-token';
@@ -61,6 +62,24 @@ export const webPlatformAdapter: PlatformAdapter = {
     document.addEventListener('visibilitychange', handleVisibility);
     return () => {
       document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  },
+
+  onBackground(cb: () => void): () => void {
+    if (typeof document === 'undefined' || typeof window === 'undefined') {
+      return () => {};
+    }
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        cb();
+      }
+    };
+    const handlePageHide = () => cb();
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('pagehide', handlePageHide);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('pagehide', handlePageHide);
     };
   },
 };

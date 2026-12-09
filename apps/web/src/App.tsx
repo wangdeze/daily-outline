@@ -50,6 +50,8 @@ export const App: React.FC = () => {
   const [focusedBlockId, setFocusedBlockId] = useState<string | null>(null);
   const [copiedDate, setCopiedDate] = useState<string | null>(null);
   const [syncModalOpen, setSyncModalOpen] = useState(false);
+  const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
+  const feedbackTimerRef = useRef<number | null>(null);
 
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     const saved = localStorage.getItem('daily-outline:theme');
@@ -115,9 +117,38 @@ export const App: React.FC = () => {
     [todayKey]
   );
 
-  // Global Alt+1 / Alt+2 shortcut for Work / Life space switch
+  const showSaveFeedback = useCallback((msg: string) => {
+    setSaveFeedback(msg);
+    if (feedbackTimerRef.current !== null) {
+      window.clearTimeout(feedbackTimerRef.current);
+    }
+    feedbackTimerRef.current = window.setTimeout(() => {
+      setSaveFeedback(null);
+      feedbackTimerRef.current = null;
+    }, 1600);
+  }, []);
+
+  const handleManualSaveAndSync = useCallback(async () => {
+    const outcome = await syncEngine.flushNow();
+    if (outcome === 'synced') {
+      showSaveFeedback('已同步');
+    } else if (outcome === 'local') {
+      showSaveFeedback('已存本地');
+    } else if (outcome === 'offline') {
+      showSaveFeedback('已存本地（离线）');
+    } else {
+      showSaveFeedback('已存本地（待重试）');
+    }
+  }, [showSaveFeedback]);
+
+  // Global shortcuts: Alt+1 / Alt+2 (Work/Life) and Ctrl+S / Cmd+S (immediate save & sync)
   useEffect(() => {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        void handleManualSaveAndSync();
+        return;
+      }
       if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
         if (e.key === '1') {
           e.preventDefault();
@@ -130,7 +161,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener('keydown', handleGlobalKeyDown);
     return () => window.removeEventListener('keydown', handleGlobalKeyDown);
-  }, [handleSwitchSpace]);
+  }, [handleSwitchSpace, handleManualSaveAndSync]);
 
   // Derived journals tree map for the active space
   const journals = useMemo<Record<string, OutlineBlock[]>>(() => {
@@ -339,7 +370,8 @@ export const App: React.FC = () => {
         theme={theme}
         onToggleTheme={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
         syncSnapshot={syncSnapshot}
-        onManualSync={() => void syncEngine.syncNow()}
+        saveFeedback={saveFeedback}
+        onManualSync={() => void handleManualSaveAndSync()}
         onOpenSyncSettings={() => setSyncModalOpen(true)}
         onJumpToday={() => ensureAndJumpDate(todayKey)}
         onCreateEarlierDay={handleCreateEarlierDay}

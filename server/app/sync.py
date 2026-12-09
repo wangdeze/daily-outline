@@ -121,8 +121,8 @@ def process_sync(
                     INSERT INTO blocks (
                         id, space, date_key, parent_id, sort_key,
                         kind, done, collapsed, content,
-                        updated_at, deleted_at, server_rev
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        updated_at, deleted_at, server_rev, last_device_id
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         inc.id,
@@ -137,6 +137,7 @@ def process_sync(
                         inc.updatedAt,
                         inc.deletedAt,
                         rev,
+                        payload.deviceId,
                     ),
                 )
                 accepted_ids.append(inc.id)
@@ -146,9 +147,13 @@ def process_sync(
 
             existing_rev = int(existing["server_rev"])
             existing_updated = int(existing["updated_at"])
+            same_device = (
+                bool(existing["last_device_id"])
+                and str(existing["last_device_id"]) == payload.deviceId
+            )
 
-            # Normal fast-forward update (no concurrent modification)
-            if inc.baseRev >= existing_rev:
+            # Normal fast-forward update (no concurrent modification, or same device editing sequentially)
+            if inc.baseRev >= existing_rev or same_device:
                 rev = next_rev(conn)
                 dirty_days.add((str(existing["space"]), str(existing["date_key"])))
                 conn.execute(
@@ -156,7 +161,7 @@ def process_sync(
                     UPDATE blocks SET
                         space = ?, date_key = ?, parent_id = ?, sort_key = ?,
                         kind = ?, done = ?, collapsed = ?, content = ?,
-                        updated_at = ?, deleted_at = ?, server_rev = ?
+                        updated_at = ?, deleted_at = ?, server_rev = ?, last_device_id = ?
                     WHERE id = ?
                     """,
                     (
@@ -171,6 +176,7 @@ def process_sync(
                         inc.updatedAt,
                         inc.deletedAt,
                         rev,
+                        payload.deviceId,
                         inc.id,
                     ),
                 )
@@ -192,7 +198,7 @@ def process_sync(
                     UPDATE blocks SET
                         space = ?, date_key = ?, parent_id = ?, sort_key = ?,
                         kind = ?, done = ?, collapsed = ?, content = ?,
-                        updated_at = ?, deleted_at = ?, server_rev = ?
+                        updated_at = ?, deleted_at = ?, server_rev = ?, last_device_id = ?
                     WHERE id = ?
                     """,
                     (
@@ -207,6 +213,7 @@ def process_sync(
                         inc.updatedAt,
                         inc.deletedAt,
                         rev,
+                        payload.deviceId,
                         inc.id,
                     ),
                 )
@@ -219,8 +226,8 @@ def process_sync(
                         INSERT INTO blocks (
                             id, space, date_key, parent_id, sort_key,
                             kind, done, collapsed, content,
-                            updated_at, deleted_at, server_rev
-                        ) VALUES (?, ?, ?, ?, ?, 'note', 0, 0, ?, ?, NULL, ?)
+                            updated_at, deleted_at, server_rev, last_device_id
+                        ) VALUES (?, ?, ?, ?, ?, 'note', 0, 0, ?, ?, NULL, ?, ?)
                         """,
                         (
                             copy_id,
@@ -231,6 +238,7 @@ def process_sync(
                             f"[冲突副本] {older_content}",
                             existing_updated,
                             copy_rev,
+                            str(existing["last_device_id"]),
                         ),
                     )
                     conflicts.append(
@@ -249,8 +257,8 @@ def process_sync(
                         INSERT INTO blocks (
                             id, space, date_key, parent_id, sort_key,
                             kind, done, collapsed, content,
-                            updated_at, deleted_at, server_rev
-                        ) VALUES (?, ?, ?, ?, ?, 'note', 0, 0, ?, ?, NULL, ?)
+                            updated_at, deleted_at, server_rev, last_device_id
+                        ) VALUES (?, ?, ?, ?, ?, 'note', 0, 0, ?, ?, NULL, ?, ?)
                         """,
                         (
                             copy_id,
@@ -261,6 +269,7 @@ def process_sync(
                             f"[冲突副本 · {device_name}] {inc.content}",
                             inc.updatedAt,
                             copy_rev,
+                            payload.deviceId,
                         ),
                     )
                     conflicts.append(

@@ -103,6 +103,9 @@ describe('LocalDatabase (IndexedDB blocks + outbox + kv)', () => {
     const outbox = await db.getOutbox();
     expect(outbox.map((e) => e.blockId)).toEqual(['blk_b']);
     expect(outbox[0].record.content).toBe('Typed DURING sync');
+    // Crucial regression guard: in-flight edit must advance baseRev to currentRev to avoid self-conflict
+    expect(outbox[0].baseRev).toBe(42);
+    expect(outbox[0].record.baseRev).toBe(42);
 
     const workBlocks = await db.getAllBlocks('work');
     expect(workBlocks.find((x) => x.id === 'blk_a')?.baseRev).toBe(42);
@@ -124,5 +127,40 @@ describe('LocalDatabase (IndexedDB blocks + outbox + kv)', () => {
     // Calling seedIfEmpty again returns existing records without duplicating
     const again = await db.seedIfEmpty('2026-12-09');
     expect(again).toHaveLength(seeded.length);
+  });
+
+  it('never regresses baseRev when UI writes a stale in-memory block after sync', async () => {
+    const db = createTestDb();
+    openDbs.push(db);
+
+    const initial = createBlockRecord({
+      id: 'blk_keep_rev',
+      space: 'work',
+      dateKey: '2026-12-09',
+      sortKey: 'a0',
+      content: 'Version 1',
+      baseRev: 0,
+      updatedAt: 1000,
+    });
+    await db.applyLocalChanges([initial], { queuedAt: 1000 });
+
+    // First sync succeeds at rev 15 (no remoteChanges -> UI memory still has baseRev=0)
+    await db.applySyncResult({
+      acceptedIds: ['blk_keep_rev'],
+      sentQueuedAtById: { blk_keep_rev: 1000 },
+      currentRev: 15,
+      remoteChanges: [],
+    });
+
+    // Next edit passes stale baseRev=0 from UI memory
+    await db.applyLocalChanges(
+      [{ ...initial, content: 'Version 2', baseRev: 0, updatedAt: 2000 }],
+      { queuedAt: 2000 }
+    );
+
+    const outbox = await db.getOutbox();
+    expect(outbox).toHaveLength(1);
+    expect(outbox[0].baseRev).toBe(15);
+    expect(outbox[0].record.baseRev).toBe(15);
   });
 });
