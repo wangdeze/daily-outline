@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowUp } from 'lucide-react';
 import type { BlockRecord, OutlineBlock, SpaceId, SyncStateSnapshot } from './types';
 import { addDays, getTodayKey } from './utils/date';
 import {
@@ -19,12 +20,21 @@ import {
   type FlatMutationResult,
 } from './utils/flatTree';
 import { serializeBlocksToMarkdown } from './utils/markdown';
+import {
+  applyRedo,
+  applyUndo,
+  createInitialSpaceHistories,
+  pushUndoEntry,
+  type UndoHistoryBySpace,
+} from './utils/undoHistory';
 import { localDb } from './services/db';
 import { syncEngine } from './services/syncEngine';
 import { TopBar } from './components/TopBar';
 import { Sidebar } from './components/Sidebar';
 import { JournalCard } from './components/JournalCard';
 import { SyncModal } from './components/SyncModal';
+import { WelcomeModal } from './components/WelcomeModal';
+import { ImportExportModal } from './components/ImportExportModal';
 import { MobileKeyboardBar } from './components/MobileKeyboardBar';
 import type { BlockRowActions } from './components/BlockRow';
 
@@ -49,9 +59,15 @@ export const App: React.FC = () => {
   const [activeTag, setActiveTag] = useState<string | null>(null);
   const [selectedDate, setSelectedDate] = useState<string | null>(todayKey);
   const [focusedBlockId, setFocusedBlockId] = useState<string | null>(null);
+  const focusedBlockIdRef = useRef<string | null>(null);
+  focusedBlockIdRef.current = focusedBlockId;
+  const historyRef = useRef<UndoHistoryBySpace>(createInitialSpaceHistories());
   const [copiedDate, setCopiedDate] = useState<string | null>(null);
   const [syncModalOpen, setSyncModalOpen] = useState(false);
+  const [importExportOpen, setImportExportOpen] = useState(false);
+  const [welcomeOpen, setWelcomeOpen] = useState(false);
   const [mobileCalendarOpen, setMobileCalendarOpen] = useState(false);
+  const [showBackToTop, setShowBackToTop] = useState(false);
   const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
   const feedbackTimerRef = useRef<number | null>(null);
 
@@ -69,6 +85,19 @@ export const App: React.FC = () => {
     }
   }, [theme]);
 
+  useEffect(() => {
+    const handleScroll = () => {
+      setShowBackToTop(window.scrollY > 240);
+    };
+    handleScroll();
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => window.removeEventListener('scroll', handleScroll);
+  }, []);
+
+  const handleBackToTop = useCallback(() => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
   const reloadFromDb = useCallback(async () => {
     const loaded = await localDb.getAllBlocks();
     recordsRef.current = loaded;
@@ -79,16 +108,24 @@ export const App: React.FC = () => {
     let active = true;
 
     const init = async () => {
-      const savedSpace = await localDb.getKv<SpaceId>('currentSpace');
-      const seeded = await localDb.seedIfEmpty(todayKey);
+      const [savedSpace, existing, onboardingSeen] = await Promise.all([
+        localDb.getKv<SpaceId>('currentSpace'),
+        localDb.getAllBlocks(),
+        localDb.getKv<boolean>('onboardingSeen'),
+      ]);
       if (!active) return;
 
       if (savedSpace === 'work' || savedSpace === 'life') {
         setSpace(savedSpace);
       }
-      recordsRef.current = seeded;
-      setAllRecords(seeded);
+      recordsRef.current = existing;
+      setAllRecords(existing);
       setLoading(false);
+
+      // Show static visual onboarding once on a brand-new client without writing any demo blocks
+      if (!onboardingSeen && existing.length === 0) {
+        setWelcomeOpen(true);
+      }
 
       await syncEngine.start();
     };
@@ -147,10 +184,90 @@ export const App: React.FC = () => {
     }
   }, [showSaveFeedback]);
 
-  // Global shortcuts: Alt+1 / Alt+2 (Work/Life) and Ctrl+S / Cmd+S (immediate save & sync)
+  const handleUndo = useCallback(() => {
+    const res = applyUndo(historyRef.current[space], recordsRef.current);
+    if (!res) return;
+    historyRef.current = {
+      ...historyRef.current,
+      [space]: res.history,
+    };
+    recordsRef.current = res.nextAll;
+    setAllRecords(res.nextAll);
+
+    if (res.focusId) {
+      const alive = res.nextAll.some(
+        (r) => r.id === res.focusId && r.space === space && r.deletedAt === null
+      );
+      setFocusedBlockId(alive ? res.focusId : null);
+    } else {
+      setFocusedBlockId(null);
+    }
+
+    void localDb.applyLocalChanges(res.recordsToApply).then(() => {
+      syncEngine.notifyLocalEdit();
+    });
+    showSaveFeedback('已撤销');
+  }, [space, showSaveFeedback]);
+
+  const handleRedo = useCallback(() => {
+    const res = applyRedo(historyRef.current[space], recordsRef.current);
+    if (!res) return;
+    historyRef.current = {
+      ...historyRef.current,
+      [space]: res.history,
+    };
+    recordsRef.current = res.nextAll;
+    setAllRecords(res.nextAll);
+
+    if (res.focusId) {
+      const alive = res.nextAll.some(
+        (r) => r.id === res.focusId && r.space === space && r.deletedAt === null
+      );
+      setFocusedBlockId(alive ? res.focusId : null);
+    } else {
+      setFocusedBlockId(null);
+    }
+
+    void localDb.applyLocalChanges(res.recordsToApply).then(() => {
+      syncEngine.notifyLocalEdit();
+    });
+    showSaveFeedback('已重做');
+  }, [space, showSaveFeedback]);
+
+  // Global shortcuts: Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y (Undo/Redo), Alt+1/2 (Work/Life), Ctrl+S (sync)
   useEffect(() => {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 's') {
+      if (e.isComposing) return;
+
+      const lowerKey = e.key.toLowerCase();
+      const mod = e.ctrlKey || e.metaKey;
+
+      if (mod && !e.altKey && (lowerKey === 'z' || lowerKey === 'y')) {
+        if (syncModalOpen || importExportOpen || welcomeOpen) return;
+        const target = e.target as HTMLElement | null;
+        if (
+          target &&
+          (target.tagName === 'INPUT' ||
+            target.tagName === 'SELECT' ||
+            (target.tagName === 'TEXTAREA' &&
+              !target.classList.contains('block-textarea')))
+        ) {
+          return;
+        }
+
+        if (lowerKey === 'z' && !e.shiftKey) {
+          e.preventDefault();
+          handleUndo();
+          return;
+        }
+        if ((lowerKey === 'z' && e.shiftKey) || (lowerKey === 'y' && !e.shiftKey)) {
+          e.preventDefault();
+          handleRedo();
+          return;
+        }
+      }
+
+      if (mod && !e.altKey && lowerKey === 's') {
         e.preventDefault();
         void handleManualSaveAndSync();
         return;
@@ -165,9 +282,18 @@ export const App: React.FC = () => {
         }
       }
     };
-    window.addEventListener('keydown', handleGlobalKeyDown);
-    return () => window.removeEventListener('keydown', handleGlobalKeyDown);
-  }, [handleSwitchSpace, handleManualSaveAndSync]);
+    window.addEventListener('keydown', handleGlobalKeyDown, { capture: true });
+    return () =>
+      window.removeEventListener('keydown', handleGlobalKeyDown, { capture: true });
+  }, [
+    handleSwitchSpace,
+    handleManualSaveAndSync,
+    handleUndo,
+    handleRedo,
+    syncModalOpen,
+    importExportOpen,
+    welcomeOpen,
+  ]);
 
   // Derived journals tree map for the active space
   const journals = useMemo<Record<string, OutlineBlock[]>>(() => {
@@ -198,7 +324,8 @@ export const App: React.FC = () => {
   const mutateDay = useCallback(
     (
       dateKey: string,
-      mutator: (dayRecords: BlockRecord[]) => FlatMutationResult
+      mutator: (dayRecords: BlockRecord[]) => FlatMutationResult,
+      historyOpts?: { coalesceKey?: string; focusAfter?: string | null }
     ): FlatMutationResult => {
       const currentAll = recordsRef.current;
       const dayRecords = currentAll.filter(
@@ -206,6 +333,21 @@ export const App: React.FC = () => {
       );
       const result = mutator(dayRecords);
       if (result.changed.length === 0) return result;
+
+      const focusBefore = focusedBlockIdRef.current;
+      const focusAfter =
+        historyOpts?.focusAfter !== undefined
+          ? historyOpts.focusAfter
+          : (result.createdId ?? focusBefore);
+
+      historyRef.current = {
+        ...historyRef.current,
+        [space]: pushUndoEntry(historyRef.current[space], currentAll, result.changed, {
+          coalesceKey: historyOpts?.coalesceKey,
+          focusBefore,
+          focusAfter,
+        }),
+      };
 
       const changedMap = new Map(result.changed.map((c) => [c.id, c]));
       const seen = new Set<string>();
@@ -304,8 +446,10 @@ export const App: React.FC = () => {
       },
 
       onChangeContent: (blockId, content) => {
-        mutateDay(dateKey, (dayRecords) =>
-          updateContentFlat(dayRecords, blockId, content)
+        mutateDay(
+          dateKey,
+          (dayRecords) => updateContentFlat(dayRecords, blockId, content),
+          { coalesceKey: `content:${blockId}`, focusAfter: blockId }
         );
       },
 
@@ -321,8 +465,10 @@ export const App: React.FC = () => {
         const visible = flattenVisibleIds(dayBlocks);
         const idx = visible.indexOf(blockId);
         const prevId = idx > 0 ? visible[idx - 1] : visible[idx + 1] ?? null;
-        mutateDay(dateKey, (dayRecords) =>
-          removeBlockLiftChildrenFlat(dayRecords, blockId)
+        mutateDay(
+          dateKey,
+          (dayRecords) => removeBlockLiftChildrenFlat(dayRecords, blockId),
+          { focusAfter: prevId }
         );
         setFocusedBlockId(prevId);
       },
@@ -353,15 +499,61 @@ export const App: React.FC = () => {
       },
 
       onDeleteSubtree: (blockId) => {
-        mutateDay(dateKey, (dayRecords) => removeSubtreeFlat(dayRecords, blockId));
+        const nextFocus = focusedBlockId === blockId ? null : focusedBlockId;
+        mutateDay(
+          dateKey,
+          (dayRecords) => removeSubtreeFlat(dayRecords, blockId),
+          { focusAfter: nextFocus }
+        );
         if (focusedBlockId === blockId) setFocusedBlockId(null);
       },
 
       onTagClick: (tag) => {
         setActiveTag((cur) => (cur === tag ? null : tag));
       },
+
+      onNotify: (msg) => {
+        showSaveFeedback(msg);
+      },
     }),
-    [focusedBlockId, journals, mutateDay]
+    [focusedBlockId, journals, mutateDay, showSaveFeedback]
+  );
+
+  const handleCloseWelcome = useCallback(() => {
+    setWelcomeOpen(false);
+    void localDb.setKv('onboardingSeen', true);
+  }, []);
+
+  const handleWelcomeConnectSync = useCallback(() => {
+    setWelcomeOpen(false);
+    void localDb.setKv('onboardingSeen', true);
+    setSyncModalOpen(true);
+  }, []);
+
+  const handleImportRecords = useCallback(
+    async (records: BlockRecord[], summaryText: string) => {
+      if (records.length === 0) return;
+      const prevAll = recordsRef.current;
+      for (const targetSpace of ['work', 'life'] as const) {
+        const subset = records.filter((r) => r.space === targetSpace);
+        if (subset.length > 0) {
+          historyRef.current = {
+            ...historyRef.current,
+            [targetSpace]: pushUndoEntry(
+              historyRef.current[targetSpace],
+              prevAll,
+              subset,
+              { focusBefore: focusedBlockIdRef.current, focusAfter: null }
+            ),
+          };
+        }
+      }
+      await localDb.applyLocalChanges(records, { queueForSync: true });
+      await reloadFromDb();
+      syncEngine.notifyLocalEdit();
+      showSaveFeedback(summaryText);
+    },
+    [reloadFromDb, showSaveFeedback]
   );
 
   const focusedRecord = useMemo(() => {
@@ -395,6 +587,8 @@ export const App: React.FC = () => {
         saveFeedback={saveFeedback}
         onManualSync={() => void handleManualSaveAndSync()}
         onOpenSyncSettings={() => setSyncModalOpen(true)}
+        onOpenImportExport={() => setImportExportOpen(true)}
+        onOpenGuide={() => setWelcomeOpen(true)}
         onOpenMobileCalendar={() => setMobileCalendarOpen(true)}
         onJumpToday={() => ensureAndJumpDate(todayKey)}
         onCreateEarlierDay={handleCreateEarlierDay}
@@ -471,6 +665,18 @@ export const App: React.FC = () => {
         </div>
       )}
 
+      {showBackToTop && (
+        <button
+          type="button"
+          className={`back-to-top-btn ${focusedRecord ? 'is-obscured-mobile' : ''}`}
+          onClick={handleBackToTop}
+          title="返回顶部"
+          aria-label="返回顶部"
+        >
+          <ArrowUp size={16} />
+        </button>
+      )}
+
       <MobileKeyboardBar
         visible={focusedRecord !== null}
         isTopLevel={focusedRecord?.parentId === null}
@@ -503,6 +709,20 @@ export const App: React.FC = () => {
         open={syncModalOpen}
         syncSnapshot={syncSnapshot}
         onClose={() => setSyncModalOpen(false)}
+      />
+
+      <WelcomeModal
+        open={welcomeOpen}
+        onStartBlank={handleCloseWelcome}
+        onConnectSync={handleWelcomeConnectSync}
+      />
+
+      <ImportExportModal
+        open={importExportOpen}
+        currentSpace={space}
+        allRecords={allRecords}
+        onClose={() => setImportExportOpen(false)}
+        onImportRecords={handleImportRecords}
       />
     </div>
   );

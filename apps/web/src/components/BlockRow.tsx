@@ -4,10 +4,17 @@ import {
   ChevronDown,
   ChevronRight,
   Circle,
+  ExternalLink,
+  FileText,
   SquareCheck,
   Trash2,
 } from 'lucide-react';
+import { getPlatformAdapter } from '../platform/adapter';
 import type { OutlineBlock } from '../types';
+import {
+  parseInlineTokens,
+  wrapSelectionWithPastedUrl,
+} from '../utils/inlineMarkdown';
 
 export interface BlockRowActions {
   onToggleDone: (blockId: string) => void;
@@ -22,6 +29,7 @@ export interface BlockRowActions {
   onFocusAdjacent: (blockId: string, direction: 'prev' | 'next') => void;
   onDeleteSubtree: (blockId: string) => void;
   onTagClick: (tag: string) => void;
+  onNotify?: (msg: string) => void;
 }
 
 interface BlockRowProps {
@@ -34,78 +42,90 @@ interface BlockRowProps {
 
 function renderInlineMarkdown(
   text: string,
-  onTagClick: (tag: string) => void
+  onTagClick: (tag: string) => void,
+  onNotify?: (msg: string) => void
 ): React.ReactNode {
-  if (!text) return null;
+  const tokens = parseInlineTokens(text);
+  if (tokens.length === 0) return null;
 
-  const tokenRe =
-    /(`[^`]+`|\*\*[^*]+\*\*|\[\[[^\]]+\]\]|https?:\/\/[^\s]+|#[\p{L}\p{N}_/-]+)/gu;
-  const parts: React.ReactNode[] = [];
-  let lastIdx = 0;
-  let key = 0;
-
-  for (const match of text.matchAll(tokenRe)) {
-    const idx = match.index ?? 0;
-    if (idx > lastIdx) {
-      parts.push(text.slice(lastIdx, idx));
+  return tokens.map((token, idx) => {
+    switch (token.type) {
+      case 'text':
+        return <React.Fragment key={idx}>{token.value}</React.Fragment>;
+      case 'code':
+        return (
+          <code key={idx} className="inline-code">
+            {token.value}
+          </code>
+        );
+      case 'strong':
+        return (
+          <strong key={idx} className="inline-strong">
+            {token.value}
+          </strong>
+        );
+      case 'wikilink':
+        return (
+          <span key={idx} className="inline-wikilink">
+            {token.value}
+          </span>
+        );
+      case 'link': {
+        const isNamed = token.label !== token.href;
+        return (
+          <a
+            key={idx}
+            href={token.href}
+            target="_blank"
+            rel="noreferrer"
+            title={token.href}
+            className={`inline-link ${isNamed ? 'is-named' : ''}`}
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              void getPlatformAdapter().openExternalUrl(token.href);
+            }}
+          >
+            <span>{token.label}</span>
+            {isNamed && <ExternalLink size={11} className="inline-link-icon" />}
+          </a>
+        );
+      }
+      case 'local-link':
+        return (
+          <button
+            key={idx}
+            type="button"
+            className="inline-local-link"
+            title={`${token.path}（点击复制路径）`}
+            onClick={(e) => {
+              e.stopPropagation();
+              void navigator.clipboard
+                ?.writeText(token.path)
+                .then(() => onNotify?.('已复制本地路径'))
+                .catch(() => {});
+            }}
+          >
+            <FileText size={11} className="inline-link-icon" />
+            <span>{token.label}</span>
+          </button>
+        );
+      case 'tag':
+        return (
+          <button
+            key={idx}
+            type="button"
+            className="inline-tag"
+            onClick={(e) => {
+              e.stopPropagation();
+              onTagClick(token.tag);
+            }}
+          >
+            {token.raw}
+          </button>
+        );
     }
-    const token = match[0];
-    if (token.startsWith('`') && token.endsWith('`')) {
-      parts.push(
-        <code key={key++} className="inline-code">
-          {token.slice(1, -1)}
-        </code>
-      );
-    } else if (token.startsWith('**') && token.endsWith('**')) {
-      parts.push(
-        <strong key={key++} className="inline-strong">
-          {token.slice(2, -2)}
-        </strong>
-      );
-    } else if (token.startsWith('[[') && token.endsWith(']]')) {
-      parts.push(
-        <span key={key++} className="inline-wikilink">
-          {token.slice(2, -2)}
-        </span>
-      );
-    } else if (token.startsWith('http://') || token.startsWith('https://')) {
-      parts.push(
-        <a
-          key={key++}
-          href={token}
-          target="_blank"
-          rel="noreferrer"
-          className="inline-link"
-          onClick={(e) => e.stopPropagation()}
-        >
-          {token}
-        </a>
-      );
-    } else if (token.startsWith('#')) {
-      const tagName = token.slice(1);
-      parts.push(
-        <button
-          key={key++}
-          type="button"
-          className="inline-tag"
-          onClick={(e) => {
-            e.stopPropagation();
-            onTagClick(tagName);
-          }}
-        >
-          {token}
-        </button>
-      );
-    } else {
-      parts.push(token);
-    }
-    lastIdx = idx + token.length;
-  }
-
-  if (lastIdx < text.length) {
-    parts.push(text.slice(lastIdx));
-  }
-  return parts;
+  });
 }
 
 export const BlockRow: React.FC<BlockRowProps> = ({
@@ -288,6 +308,23 @@ export const BlockRow: React.FC<BlockRowProps> = ({
                 }, 0);
               }}
               onChange={(e) => actions.onChangeContent(block.id, e.target.value)}
+              onPaste={(e) => {
+                const pasted = e.clipboardData?.getData('text/plain') ?? '';
+                const el = e.currentTarget;
+                const wrapped = wrapSelectionWithPastedUrl(
+                  block.content,
+                  el.selectionStart ?? 0,
+                  el.selectionEnd ?? 0,
+                  pasted
+                );
+                if (wrapped) {
+                  e.preventDefault();
+                  actions.onChangeContent(block.id, wrapped.nextValue);
+                  requestAnimationFrame(() => {
+                    el.setSelectionRange(wrapped.nextCursor, wrapped.nextCursor);
+                  });
+                }
+              }}
               onKeyDown={handleKeyDown}
             />
           ) : (
@@ -297,7 +334,7 @@ export const BlockRow: React.FC<BlockRowProps> = ({
               tabIndex={0}
               onFocus={() => onFocusBlock(block.id)}
             >
-              {renderInlineMarkdown(block.content, actions.onTagClick)}
+              {renderInlineMarkdown(block.content, actions.onTagClick, actions.onNotify)}
             </div>
           )}
 

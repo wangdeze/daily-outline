@@ -19,6 +19,7 @@ type RemoteAppliedListener = () => void;
 
 const SYNC_DEBOUNCE_MS = 6000;
 const FALLBACK_POLL_MS = 180_000;
+const MAX_SYNC_BATCH_SIZE = 200;
 
 export type FlushOutcome = 'synced' | 'local' | 'offline' | 'error';
 
@@ -299,62 +300,85 @@ export class SyncEngine {
     this.emit({ connected: true, status: 'syncing', lastError: null });
 
     try {
-      const [deviceId, sinceRev, outbox] = await Promise.all([
-        this.db.ensureDeviceId(),
-        this.db.getKv<number>('lastServerRev').then((v) => v ?? 0),
-        this.db.getOutbox(),
-      ]);
-
-      const sentQueuedAtById: Record<string, number> = {};
-      const changes = outbox.map((entry) => {
-        sentQueuedAtById[entry.blockId] = entry.queuedAt;
-        return {
-          ...entry.record,
-          baseRev: entry.baseRev,
-        };
-      });
-
+      const deviceId = await this.db.ensureDeviceId();
       const baseUrl = serverUrl.replace(/\/+$/, '');
-      const resp = await fetch(`${baseUrl}/api/sync`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          deviceId,
-          sinceRev,
-          changes,
-        }),
-      });
+      let totalRemoteChanges = 0;
 
-      if (resp.status === 401) {
-        await this.adapter.setAuthToken(null);
-        const pendingCount = await this.db.getOutboxCount();
-        this.emit({
-          connected: false,
-          pendingCount,
-          status: 'error',
-          lastError: '设备登录已失效，请重新连接',
+      // Push large outboxes (e.g. bulk historical imports) in safe 200-block batches
+      while (true) {
+        const [sinceRev, outbox] = await Promise.all([
+          this.db.getKv<number>('lastServerRev').then((v) => v ?? 0),
+          this.db.getOutbox(),
+        ]);
+
+        const batch = outbox.slice(0, MAX_SYNC_BATCH_SIZE);
+        const sentQueuedAtById: Record<string, number> = {};
+        const changes = batch.map((entry) => {
+          sentQueuedAtById[entry.blockId] = entry.queuedAt;
+          return {
+            ...entry.record,
+            baseRev: entry.baseRev,
+          };
         });
-        return false;
-      }
 
-      if (!resp.ok) {
-        throw new Error(`HTTP ${resp.status}`);
-      }
+        const resp = await fetch(`${baseUrl}/api/sync`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            deviceId,
+            sinceRev,
+            changes,
+          }),
+        });
 
-      const data = (await resp.json()) as SyncResponsePayload;
-      if (!data.ok) {
-        throw new Error('Sync rejected by server');
-      }
+        if (resp.status === 401) {
+          await this.adapter.setAuthToken(null);
+          const pendingCount = await this.db.getOutboxCount();
+          this.emit({
+            connected: false,
+            pendingCount,
+            status: 'error',
+            lastError: '设备登录已失效，请重新连接',
+          });
+          return false;
+        }
 
-      await this.db.applySyncResult({
-        acceptedIds: data.acceptedIds ?? [],
-        sentQueuedAtById,
-        currentRev: data.currentRev,
-        remoteChanges: data.remoteChanges ?? [],
-      });
+        if (!resp.ok) {
+          throw new Error(`HTTP ${resp.status}`);
+        }
+
+        const data = (await resp.json()) as SyncResponsePayload;
+        if (!data.ok) {
+          throw new Error('Sync rejected by server');
+        }
+
+        await this.db.applySyncResult({
+          acceptedIds: data.acceptedIds ?? [],
+          sentQueuedAtById,
+          currentRev: data.currentRev,
+          remoteChanges: data.remoteChanges ?? [],
+        });
+
+        totalRemoteChanges += data.remoteChanges?.length ?? 0;
+
+        const remainingAfterBatch = await this.db.getOutboxCount();
+        this.emit({
+          connected: true,
+          pendingCount: remainingAfterBatch,
+          status: remainingAfterBatch > 0 ? 'syncing' : 'synced',
+        });
+
+        // Stop if we sent everything (or nothing was accepted to avoid infinite loops)
+        if (
+          outbox.length <= MAX_SYNC_BATCH_SIZE ||
+          (data.acceptedIds?.length ?? 0) === 0
+        ) {
+          break;
+        }
+      }
 
       const now = Date.now();
       await this.db.setKv('lastSyncedAt', now);
@@ -368,7 +392,7 @@ export class SyncEngine {
         status: remaining > 0 ? 'pending' : 'synced',
       });
 
-      if ((data.remoteChanges?.length ?? 0) > 0) {
+      if (totalRemoteChanges > 0) {
         for (const cb of this.remoteAppliedListeners) cb();
       }
       return true;

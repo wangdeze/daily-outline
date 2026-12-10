@@ -1,9 +1,19 @@
 export type PlatformName = 'web' | 'capacitor' | 'tauri';
 
+export interface DesktopWindowControls {
+  minimize(): Promise<void>;
+  toggleMaximize(): Promise<boolean>;
+  isMaximized(): Promise<boolean>;
+  close(): Promise<void>;
+  startDragging(): Promise<void>;
+}
+
 export interface PlatformAdapter {
   readonly name: PlatformName;
+  readonly windowControls: DesktopWindowControls | null;
   getAuthToken(): Promise<string | null>;
   setAuthToken(token: string | null): Promise<void>;
+  openExternalUrl(url: string): Promise<void>;
   isOnline(): boolean;
   onOnlineChange(cb: (online: boolean) => void): () => void;
   onForeground(cb: () => void): () => void;
@@ -35,7 +45,9 @@ interface CapacitorWindow extends Window {
       };
     };
   };
-  __TAURI_INTERNALS__?: unknown;
+  __TAURI_INTERNALS__?: {
+    invoke?: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
+  };
 }
 
 function detectPlatformName(): PlatformName {
@@ -65,8 +77,46 @@ function createRuntimeAdapter(): PlatformAdapter {
       ? (window as CapacitorWindow).Capacitor?.Plugins
       : undefined;
 
+  const invokeTauri = async <T = void>(
+    cmd: string,
+    args?: Record<string, unknown>
+  ): Promise<T | undefined> => {
+    if (typeof window === 'undefined') return undefined;
+    const invoke = (window as CapacitorWindow).__TAURI_INTERNALS__?.invoke;
+    if (!invoke) return undefined;
+    return (await invoke(cmd, args)) as T;
+  };
+
+  const windowControls: DesktopWindowControls | null =
+    name === 'tauri'
+      ? {
+          async minimize() {
+            await invokeTauri('window_minimize').catch(() => {});
+          },
+          async toggleMaximize() {
+            const res = await invokeTauri<boolean>('window_toggle_maximize').catch(
+              () => false
+            );
+            return Boolean(res);
+          },
+          async isMaximized() {
+            const res = await invokeTauri<boolean>('window_is_maximized').catch(
+              () => false
+            );
+            return Boolean(res);
+          },
+          async close() {
+            await invokeTauri('window_close').catch(() => {});
+          },
+          async startDragging() {
+            await invokeTauri('window_start_dragging').catch(() => {});
+          },
+        }
+      : null;
+
   return {
     name,
+    windowControls,
 
     async getAuthToken(): Promise<string | null> {
       try {
@@ -102,6 +152,22 @@ function createRuntimeAdapter(): PlatformAdapter {
       } catch {
         // ignore storage quota errors
       }
+    },
+
+    async openExternalUrl(url: string): Promise<void> {
+      if (typeof window === 'undefined') return;
+      if (name === 'tauri') {
+        const invoke = (window as CapacitorWindow).__TAURI_INTERNALS__?.invoke;
+        if (invoke) {
+          try {
+            await invoke('open_external_url', { url });
+            return;
+          } catch {
+            // fallback to window.open
+          }
+        }
+      }
+      window.open(url, '_blank', 'noopener,noreferrer');
     },
 
     isOnline(): boolean {

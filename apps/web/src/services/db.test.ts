@@ -116,17 +116,13 @@ describe('LocalDatabase (IndexedDB blocks + outbox + kv)', () => {
     expect(await db.getKv<number>('lastServerRev')).toBe(42);
   });
 
-  it('seeds work and life spaces once and never re-seeds after clearing', async () => {
+  it('starts completely blank on a brand-new client without polluting outbox', async () => {
     const db = createTestDb();
     openDbs.push(db);
 
-    const seeded = await db.seedIfEmpty('2026-12-09');
-    expect(seeded.some((r) => r.space === 'work')).toBe(true);
-    expect(seeded.some((r) => r.space === 'life')).toBe(true);
-
-    // Calling seedIfEmpty again returns existing records without duplicating
-    const again = await db.seedIfEmpty('2026-12-09');
-    expect(again).toHaveLength(seeded.length);
+    expect(await db.getAllBlocks()).toEqual([]);
+    expect(await db.getOutboxCount()).toBe(0);
+    expect(await db.getKv<boolean>('onboardingSeen')).toBeUndefined();
   });
 
   it('never regresses baseRev when UI writes a stale in-memory block after sync', async () => {

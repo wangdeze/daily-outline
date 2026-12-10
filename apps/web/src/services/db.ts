@@ -1,9 +1,6 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import type { BlockRecord, OutboxEntry, SpaceId } from '../types';
-import { addDays, getTodayKey } from '../utils/date';
-import { createBlockRecord } from '../utils/flatTree';
 import { createUlid } from '../utils/id';
-import { generateFreshKeys } from '../utils/sortKey';
 
 const DEFAULT_DB_NAME = 'daily-outline-v1';
 const DB_VERSION = 1;
@@ -226,118 +223,6 @@ export class LocalDatabase {
     const id = `dev_${createUlid()}`;
     await this.setKv('deviceId', id);
     return id;
-  }
-
-  /**
-   * Seeds initial demo blocks once for a brand-new database so both Work and Life
-   * spaces are immediately clear to explore. Guarded by `kv.seeded` so clearing all
-   * blocks never re-triggers seeding.
-   */
-  async seedIfEmpty(todayKey: string = getTodayKey()): Promise<BlockRecord[]> {
-    const seeded = await this.getKv<boolean>('seeded');
-    const existing = await this.getAllBlocks();
-    if (seeded || existing.length > 0) {
-      if (!seeded) await this.setKv('seeded', true);
-      return existing;
-    }
-
-    const yesterdayKey = addDays(todayKey, -1);
-    const now = Date.now();
-    const records: BlockRecord[] = [];
-
-    const addGroup = (
-      space: SpaceId,
-      dateKey: string,
-      items: Array<{
-        content: string;
-        kind: 'task' | 'note';
-        done?: boolean;
-        children?: string[];
-      }>
-    ) => {
-      const rootKeys = generateFreshKeys(items.length);
-      items.forEach((item, idx) => {
-        const parent = createBlockRecord({
-          space,
-          dateKey,
-          parentId: null,
-          sortKey: rootKeys[idx],
-          kind: item.kind,
-          done: item.done ?? false,
-          content: item.content,
-          updatedAt: now,
-        });
-        records.push(parent);
-
-        if (item.children && item.children.length > 0) {
-          const childKeys = generateFreshKeys(item.children.length);
-          item.children.forEach((text, cIdx) => {
-            records.push(
-              createBlockRecord({
-                space,
-                dateKey,
-                parentId: parent.id,
-                sortKey: childKeys[cIdx],
-                kind: 'note',
-                done: false,
-                content: text,
-                updatedAt: now,
-              })
-            );
-          });
-        }
-      });
-    };
-
-    addGroup('work', todayKey, [
-      {
-        content: '整理本周核心任务与优先级 #工作',
-        kind: 'task',
-        done: true,
-        children: [
-          '仅最高级条目带单击勾选框，次级及以下保持简洁圆点',
-          '按 Alt + 1 / Alt + 2 可在工作与生活双空间间秒切',
-        ],
-      },
-      {
-        content: '推进 Daily Outline 本地离线库验证 #项目',
-        kind: 'task',
-        done: false,
-        children: ['数据已切至 IndexedDB，刷新和断网均即时持久化'],
-      },
-      {
-        content: '明天计划',
-        kind: 'note',
-        children: ['联调家庭服务器同步后端与 WireGuard 隧道'],
-      },
-    ]);
-
-    addGroup('work', yesterdayKey, [
-      {
-        content: '确认三端升级与双空间隔离方案 #架构',
-        kind: 'task',
-        done: true,
-        children: ['工作与生活目录及日历完全隔离，便于月度复盘'],
-      },
-    ]);
-
-    addGroup('life', todayKey, [
-      {
-        content: '晚上散步 30 分钟 #健康',
-        kind: 'task',
-        done: false,
-        children: ['生活空间与工作空间完全隔离，不暴露私人记录'],
-      },
-      {
-        content: '随手记',
-        kind: 'note',
-        children: ['周末采购清单与阅读摘录可以放在这里 #日常'],
-      },
-    ]);
-
-    await this.applyLocalChanges(records, { queueForSync: true, queuedAt: now });
-    await this.setKv('seeded', true);
-    return records;
   }
 }
 

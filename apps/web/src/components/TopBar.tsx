@@ -1,15 +1,21 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  ArrowLeftRight,
+  BookOpen,
   Calendar,
   CalendarPlus,
   CheckSquare,
   Cloud,
+  Copy,
+  Minus,
   Moon,
   RefreshCw,
   Search,
+  Square,
   Sun,
   X,
 } from 'lucide-react';
+import { getPlatformAdapter } from '../platform/adapter';
 import type { SpaceId, SyncStateSnapshot } from '../types';
 
 interface TopBarProps {
@@ -25,6 +31,8 @@ interface TopBarProps {
   saveFeedback: string | null;
   onManualSync: () => void;
   onOpenSyncSettings: () => void;
+  onOpenImportExport: () => void;
+  onOpenGuide: () => void;
   onOpenMobileCalendar: () => void;
   onJumpToday: () => void;
   onCreateEarlierDay: () => void;
@@ -67,12 +75,47 @@ export const TopBar: React.FC<TopBarProps> = ({
   saveFeedback,
   onManualSync,
   onOpenSyncSettings,
+  onOpenImportExport,
+  onOpenGuide,
   onOpenMobileCalendar,
   onJumpToday,
   onCreateEarlierDay,
 }) => {
   const [popoverOpen, setPopoverOpen] = useState(false);
+  const [isMaximized, setIsMaximized] = useState(false);
   const popoverWrapRef = useRef<HTMLDivElement | null>(null);
+  const windowControls = getPlatformAdapter().windowControls;
+
+  useEffect(() => {
+    if (!windowControls) return;
+    let active = true;
+    const syncMaximized = () => {
+      void windowControls.isMaximized().then((val) => {
+        if (active) setIsMaximized(val);
+      });
+    };
+    syncMaximized();
+    window.addEventListener('resize', syncMaximized);
+    return () => {
+      active = false;
+      window.removeEventListener('resize', syncMaximized);
+    };
+  }, [windowControls]);
+
+  const handleTopbarMouseDown = (e: React.MouseEvent<HTMLElement>) => {
+    if (!windowControls || e.button !== 0) return;
+    const target = e.target as HTMLElement | null;
+    if (
+      target?.closest('button, input, a, select, textarea, .sync-popover')
+    ) {
+      return;
+    }
+    if (e.detail === 2) {
+      void windowControls.toggleMaximize().then(setIsMaximized);
+      return;
+    }
+    void windowControls.startDragging();
+  };
 
   useEffect(() => {
     if (!popoverOpen) return;
@@ -89,7 +132,10 @@ export const TopBar: React.FC<TopBarProps> = ({
   }, [popoverOpen]);
 
   return (
-    <header className="topbar">
+    <header
+      className={`topbar ${windowControls ? 'is-frameless' : ''}`}
+      onMouseDown={handleTopbarMouseDown}
+    >
       <div className="topbar-left">
         <div className="brand">
           <span className="brand-icon">
@@ -172,6 +218,31 @@ export const TopBar: React.FC<TopBarProps> = ({
                   <span>{syncSnapshot.connected ? '同步设置' : '连接服务器'}</span>
                 </button>
               </div>
+              <div className="sync-popover-divider" />
+              <div className="sync-popover-actions">
+                <button
+                  type="button"
+                  className="sync-settings-btn"
+                  onClick={() => {
+                    setPopoverOpen(false);
+                    onOpenImportExport();
+                  }}
+                >
+                  <ArrowLeftRight size={12} />
+                  <span>导入 / 导出</span>
+                </button>
+                <button
+                  type="button"
+                  className="sync-settings-btn"
+                  onClick={() => {
+                    setPopoverOpen(false);
+                    onOpenGuide();
+                  }}
+                >
+                  <BookOpen size={12} />
+                  <span>使用引导</span>
+                </button>
+              </div>
             </div>
           )}
         </div>
@@ -244,6 +315,41 @@ export const TopBar: React.FC<TopBarProps> = ({
         >
           {theme === 'light' ? <Moon size={15} /> : <Sun size={15} />}
         </button>
+
+        {windowControls && (
+          <div className="window-controls" aria-label="窗口控制">
+            <span className="window-controls-divider" aria-hidden="true" />
+            <button
+              type="button"
+              className="win-ctrl-btn"
+              onClick={() => void windowControls.minimize()}
+              title="最小化"
+              aria-label="最小化"
+            >
+              <Minus size={14} />
+            </button>
+            <button
+              type="button"
+              className="win-ctrl-btn"
+              onClick={() =>
+                void windowControls.toggleMaximize().then(setIsMaximized)
+              }
+              title={isMaximized ? '还原窗口' : '最大化'}
+              aria-label={isMaximized ? '还原窗口' : '最大化'}
+            >
+              {isMaximized ? <Copy size={12} /> : <Square size={12} />}
+            </button>
+            <button
+              type="button"
+              className="win-ctrl-btn win-ctrl-close"
+              onClick={() => void windowControls.close()}
+              title="关闭"
+              aria-label="关闭"
+            >
+              <X size={14} />
+            </button>
+          </div>
+        )}
       </div>
     </header>
   );

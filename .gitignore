@@ -15,6 +15,7 @@ __pycache__/
 .DS_Store
 *.log
 apps/desktop/src-tauri/target/
+apps/desktop/src-tauri/gen/
 apps/android/android/app/build/
 apps/android/android/.gradle/
 apps/android/android/local.properties
