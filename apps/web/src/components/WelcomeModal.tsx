@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { ChevronLeft, ChevronRight, Cloud, Sparkles, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Cloud, Download, Sparkles, X } from 'lucide-react';
 
 interface WelcomeModalProps {
   open: boolean;
   onStartBlank: () => void;
   onConnectSync: () => void;
+  onOpenDownloads?: () => void;
 }
 
 interface GuideSlide {
@@ -250,6 +251,7 @@ export const WelcomeModal: React.FC<WelcomeModalProps> = ({
   open,
   onStartBlank,
   onConnectSync,
+  onOpenDownloads,
 }) => {
   const [step, setStep] = useState(0);
 
@@ -269,8 +271,19 @@ export const WelcomeModal: React.FC<WelcomeModalProps> = ({
         <div className="modal-header">
           <div className="modal-title-row">
             <Sparkles size={16} />
-            <h3>快速上手 Daily Outline</h3>
+            <h3><span>快速上手 </span>Daily Outline</h3>
           </div>
+          {onOpenDownloads && (
+            <button
+              className="welcome-download"
+              type="button"
+              onClick={onOpenDownloads}
+              aria-haspopup="dialog"
+              aria-label="下载客户端"
+            >
+              <Download size={14} /> 下载
+            </button>
+          )}
           <button
             type="button"
             className="modal-close-btn"

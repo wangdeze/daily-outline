@@ -7,6 +7,7 @@ import {
   CheckSquare,
   Cloud,
   Copy,
+  Download,
   Laptop,
   Minus,
   Moon,
@@ -14,6 +15,7 @@ import {
   Redo2,
   RefreshCw,
   Search,
+  Settings2,
   Square,
   Sun,
   Undo2,
@@ -41,6 +43,7 @@ interface TopBarProps {
   onOpenSyncSettings: () => void;
   onOpenImportExport: () => void;
   onOpenGuide: () => void;
+  onOpenDownloads?: () => void;
   onOpenDesktopTools: (panel: 'capture' | 'api') => void;
   onOpenMobileCalendar: () => void;
   onJumpToday: () => void;
@@ -90,6 +93,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenSyncSettings,
   onOpenImportExport,
   onOpenGuide,
+  onOpenDownloads,
   onOpenDesktopTools,
   onOpenMobileCalendar,
   onJumpToday,
@@ -276,6 +280,17 @@ export const TopBar: React.FC<TopBarProps> = ({
                   </button>
                 </div>
               )}
+              {windowControls && (
+                <div className="sync-popover-actions">
+                  <button type="button" className="sync-settings-btn" onClick={() => {
+                    setPopoverOpen(false);
+                    window.dispatchEvent(new Event('daily-outline:close-settings'));
+                  }}>
+                    <Settings2 size={13} />
+                    关闭设置
+                  </button>
+                </div>
+              )}
               <div className="sync-popover-actions mobile-history-actions">
                 <button
                   type="button"
@@ -339,6 +354,19 @@ export const TopBar: React.FC<TopBarProps> = ({
       </div>
 
       <div className="topbar-right">
+        {onOpenDownloads && (
+          <button
+            type="button"
+            className="nav-btn download-trigger"
+            onClick={onOpenDownloads}
+            title="下载客户端"
+            aria-label="下载客户端"
+            aria-haspopup="dialog"
+          >
+            <Download size={15} />
+            <span>下载客户端</span>
+          </button>
+        )}
         <button
           type="button"
           className="nav-btn icon-only mobile-cal-btn"

@@ -212,6 +212,15 @@ export class LocalDatabase {
     await tx.done;
   }
 
+  // IndexedDB queues this read behind earlier writes to these stores. Do not
+  // wait for the network when exiting an offline desktop client.
+  async waitForLocalWrites(): Promise<void> {
+    const db = await this.getDb();
+    const tx = db.transaction(['blocks', 'outbox', 'kv'], 'readonly');
+    await tx.objectStore('kv').get('onboardingSeen');
+    await tx.done;
+  }
+
   async getKv<T>(key: string): Promise<T | undefined> {
     const db = await this.getDb();
     const row = await db.get('kv', key);

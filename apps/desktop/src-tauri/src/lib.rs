@@ -2,6 +2,7 @@ use std::process::Command;
 
 mod local_api;
 mod quick_capture;
+mod tray;
 
 #[tauri::command]
 fn open_external_url(url: String) -> Result<(), String> {
@@ -63,7 +64,12 @@ fn window_start_dragging(window: tauri::Window) -> Result<(), String> {
 pub fn run() {
     quick_capture::install(tauri::Builder::default())
         .manage(local_api::LocalApi::default())
+        .manage(tray::TrayState::default())
+        .on_window_event(tray::on_window_event)
         .invoke_handler(tauri::generate_handler![
+            tray::enable_close_handler,
+            tray::hide_to_tray,
+            tray::quit_app,
             quick_capture::take_quick_capture_request,
             quick_capture::quick_capture_shortcut_status,
             local_api::configure_local_api,

@@ -62,6 +62,7 @@ pub(super) fn install(builder: Builder<Wry>) -> Builder<Wry> {
             show_main_window(app, capture);
         }))
         .setup(move |app| {
+            crate::tray::setup(app.handle());
             let reason = if is_wayland_session() {
                 Some("wayland")
             } else if let Err(error) = register_shortcut(app.handle()) {
@@ -115,7 +116,7 @@ fn register_shortcut(app: &AppHandle) -> Result<(), String> {
     app.plugin(plugin).map_err(|error| error.to_string())
 }
 
-fn show_main_window(app: &AppHandle, capture: bool) {
+pub(super) fn show_main_window(app: &AppHandle, capture: bool) {
     if capture {
         // The page may still be loading, so keep the request until it is consumed.
         app.state::<QuickCaptureState>()
@@ -126,8 +127,8 @@ fn show_main_window(app: &AppHandle, capture: bool) {
     let handle = app.clone();
     if let Err(error) = app.run_on_main_thread(move || {
         if let Some(window) = handle.get_webview_window("main") {
-            let _ = window.unminimize();
             let _ = window.show();
+            let _ = window.unminimize();
             let _ = window.set_focus();
 
             if capture {

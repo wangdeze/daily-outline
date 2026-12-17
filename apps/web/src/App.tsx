@@ -5,6 +5,7 @@ import { addDays, getTodayKey } from './utils/date';
 import { useToday } from './utils/useToday';
 import { getPlatformAdapter } from './platform/adapter';
 import { DesktopTools } from './components/DesktopTools';
+import { CloseBehavior } from './components/CloseBehavior';
 import {
   appendTopLevelBlock,
   enterKeyFlat,
@@ -37,6 +38,7 @@ import { Sidebar } from './components/Sidebar';
 import { JournalCard } from './components/JournalCard';
 import { SyncModal } from './components/SyncModal';
 import { WelcomeModal } from './components/WelcomeModal';
+import { ClientDownloads } from './components/ClientDownloads';
 import { ImportExportModal } from './components/ImportExportModal';
 import { MobileKeyboardBar } from './components/MobileKeyboardBar';
 import type { BlockRowActions } from './components/BlockRow';
@@ -45,7 +47,10 @@ type HistoryOptions = { coalesceKey?: string; focusAfter?: string | null };
 
 export const App: React.FC = () => {
   const todayKey = useToday();
-  const desktop = getPlatformAdapter().name === 'tauri';
+  const platform = getPlatformAdapter().name;
+  const desktop = platform === 'tauri';
+  const [downloadsOpen, setDownloadsOpen] = useState(false);
+  const openDownloads = platform === 'web' ? () => setDownloadsOpen(true) : undefined;
   const [panel, setPanel] = useState<'capture' | 'api' | null>(null);
 
   const [space, setSpace] = useState<SpaceId>('work');
@@ -249,7 +254,7 @@ export const App: React.FC = () => {
 
       const lowerKey = e.key.toLowerCase();
       const mod = e.ctrlKey || e.metaKey;
-      if (panel) return;
+      if (panel || downloadsOpen || document.querySelector('dialog.close-behavior[open]')) return;
       if (desktop && mod && e.altKey && !e.shiftKey && e.code === 'KeyN') {
         e.preventDefault();
         setPanel('capture');
@@ -307,6 +312,7 @@ export const App: React.FC = () => {
     syncModalOpen,
     importExportOpen,
     welcomeOpen,
+    downloadsOpen,
     desktop,
     panel,
   ]);
@@ -624,6 +630,7 @@ export const App: React.FC = () => {
         onOpenSyncSettings={() => setSyncModalOpen(true)}
         onOpenImportExport={() => setImportExportOpen(true)}
         onOpenGuide={() => setWelcomeOpen(true)}
+        onOpenDownloads={openDownloads}
         onOpenDesktopTools={setPanel}
         onOpenMobileCalendar={() => setMobileCalendarOpen(true)}
         onJumpToday={() => ensureAndJumpDate(todayKey)}
@@ -741,6 +748,7 @@ export const App: React.FC = () => {
         onDismiss={handleDismissKeyboard}
       />
 
+      {desktop && <CloseBehavior />}
       {desktop && !loading && (
         <DesktopTools
           space={space}
@@ -759,9 +767,12 @@ export const App: React.FC = () => {
 
       <WelcomeModal
         open={welcomeOpen}
+        onOpenDownloads={openDownloads}
         onStartBlank={handleCloseWelcome}
         onConnectSync={handleWelcomeConnectSync}
       />
+
+      {downloadsOpen && <ClientDownloads onClose={() => setDownloadsOpen(false)} />}
 
       <ImportExportModal
         open={importExportOpen}

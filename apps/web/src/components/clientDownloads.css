@@ -1,0 +1,135 @@
+.welcome-download {
+  margin: 0 8px 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px;
+  font-size: 13px;
+  color: var(--accent);
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+
+.welcome-download:hover {
+  background: var(--accent-soft);
+}
+
+.client-downloads {
+  padding: 0;
+  border: none;
+  width: min(390px, calc(100vw - 24px));
+  background: transparent;
+  color: var(--text-primary);
+  border-radius: 14px;
+  box-shadow: 0 18px 48px rgb(0 0 0 / 18%);
+}
+
+.client-downloads::backdrop {
+  background: rgb(15 18 22 / 36%);
+  backdrop-filter: blur(3px);
+}
+
+.download-version {
+  border-radius: 6px;
+  padding: 1px 6px;
+  background: var(--accent-soft);
+  font-size: 12px;
+}
+
+.download-list {
+  display: grid;
+  gap: 8px;
+}
+
+.download-list .nav-btn {
+  justify-self: center;
+}
+
+.download-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-soft);
+  border-radius: 10px;
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.download-item[href]:is(:hover, :focus-visible) {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+
+.download-platform {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  background: var(--accent-soft);
+}
+
+.download-description {
+  display: grid;
+  flex: 1;
+  color: var(--text-primary);
+  font-size: 14px;
+}
+
+.download-list p,
+.download-list small {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+@media (max-width: 1050px) {
+  .topbar .download-trigger {
+    padding: 6px 8px;
+  }
+  .download-trigger span {
+    display: none;
+  }
+}
+
+@media (max-width: 460px) {
+  .topbar:has(.download-trigger) :is(.topbar-left, .topbar-right) {
+    gap: 4px;
+  }
+  .topbar:has(.download-trigger) .save-feedback-pill {
+    position: absolute;
+    top: calc(100% + 8px);
+    left: 0;
+    z-index: 1;
+  }
+}
+
+@media (max-width: 400px) {
+  .topbar:has(.download-trigger) .brand {
+    display: none;
+  }
+}
+
+@media (max-width: 370px) {
+  .topbar:has(.download-trigger) .nav-btn {
+    padding-inline: 6px;
+  }
+  .topbar:has(.download-trigger) .space-tab {
+    padding-inline: 6px;
+  }
+  .welcome-modal .welcome-download {
+    margin-right: 0;
+  }
+  .welcome-modal:has(.welcome-download) h3 span {
+    display: none;
+  }
+  .client-downloads .modal-card {
+    padding: 14px;
+  }
+  .download-item {
+    padding: 10px;
+    gap: 8px;
+  }
+}

@@ -12,6 +12,7 @@
     "build:apk:release": "bash scripts/build-android-apk.sh release",
     "deploy:server": "bash server/scripts/deploy-prod.sh",
     "deploy:web": "bash scripts/deploy-web-aliyun.sh",
+    "deploy:downloads": "bash scripts/deploy-web-aliyun.sh --with-downloads",
     "deploy:all": "bash scripts/deploy-all.sh"
   }
 }

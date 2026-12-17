@@ -7,7 +7,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 DESKTOP_DIR="$REPO_DIR/apps/desktop"
 TAURI_DIR="$DESKTOP_DIR/src-tauri"
-VERSION="1.1.0"
+VERSION="1.2.0"
 ARCH="amd64"
 PKG_NAME="daily-outline"
 
@@ -86,7 +86,7 @@ Section: utils
 Priority: optional
 Architecture: $ARCH
 Installed-Size: $INSTALLED_KB
-Depends: libwebkit2gtk-4.1-0, libgtk-3-0
+Depends: libwebkit2gtk-4.1-0, libgtk-3-0, libayatana-appindicator3-1 | libappindicator3-1
 Maintainer: tqs <tqs@tqs.homes>
 Description: Daily Outline — Local-first daily journal outliner
  Minimalist daily outliner with Work/Life dual spaces, IndexedDB offline cache,

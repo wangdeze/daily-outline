@@ -1,0 +1,57 @@
+.modal-card.close-behavior {
+  max-width: 410px;
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+.close-behavior::backdrop {
+  background: rgb(15 18 22 / 35%);
+  backdrop-filter: blur(3px);
+}
+
+.close-behavior p,
+.close-behavior legend {
+  color: var(--text-secondary);
+  margin: 0 0 12px;
+}
+
+.close-behavior fieldset {
+  border: 0;
+  margin: 0 0 14px;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.close-behavior label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.close-behavior fieldset label {
+  border: 1px solid var(--border-soft);
+  border-radius: 8px;
+  padding: 8px;
+}
+
+.close-behavior fieldset label:has(:checked) {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+
+.close-behavior input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.close-behavior .modal-actions {
+  margin-top: 20px;
+  align-items: stretch;
+}
+
+.close-behavior .modal-actions .btn-secondary {
+  margin-right: auto;
+}
