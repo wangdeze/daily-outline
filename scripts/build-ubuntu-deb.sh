@@ -7,7 +7,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 DESKTOP_DIR="$REPO_DIR/apps/desktop"
 TAURI_DIR="$DESKTOP_DIR/src-tauri"
-VERSION="1.0.0"
+VERSION="1.1.0"
 ARCH="amd64"
 PKG_NAME="daily-outline"
 
@@ -69,6 +69,12 @@ Terminal=false
 Type=Application
 Categories=Office;Utility;
 StartupWMClass=daily-outline
+Actions=QuickCapture;
+
+[Desktop Action QuickCapture]
+Name=Quick capture
+Name[zh_CN]=随手记
+Exec=daily-outline --quick-capture
 EOF
 chmod 644 "$STAGE_DIR/usr/share/applications/$PKG_NAME.desktop"
 

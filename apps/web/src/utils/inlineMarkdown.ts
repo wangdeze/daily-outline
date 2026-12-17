@@ -7,6 +7,80 @@ export type InlineToken =
   | { type: 'local-link'; label: string; path: string }
   | { type: 'tag'; tag: string; raw: string };
 
+export interface MarkdownImage {
+  alt: string;
+  source: string;
+  title?: string;
+  kind: 'remote' | 'data' | 'local' | 'unsupported';
+  previewUrl?: string;
+}
+
+export type InlineImagePart = { type: 'text'; text: string } | { type: 'image'; image: MarkdownImage };
+
+const RASTER_DATA_RE = /^data:image\/(?:png|jpeg|gif|webp|avif|bmp);base64,[a-z0-9+/]+={0,2}$/i;
+const WIKI_IMAGE_RE = /\.(?:png|jpe?g|gif|webp|avif|bmp|svg)$/i;
+
+function classifyImage(source: string): Pick<MarkdownImage, 'kind' | 'previewUrl'> {
+  if (/^https?:\/\//i.test(source)) {
+    try {
+      const url = new URL(source);
+      if (!url.username && !url.password) return { kind: 'remote', previewUrl: url.href };
+    } catch {
+      // An invalid absolute URL stays visible as a non-loadable image reference.
+    }
+    return { kind: 'unsupported' };
+  }
+  if (RASTER_DATA_RE.test(source)) return { kind: 'data', previewUrl: source };
+  if (
+    source &&
+    !source.startsWith('//') &&
+    (/^(?:file:\/\/|[a-z]:[/\\])/i.test(source) || !/^[a-z][a-z0-9+.-]*:/i.test(source))
+  ) {
+    return { kind: 'local' };
+  }
+  return { kind: 'unsupported' };
+}
+
+function unescapeImageText(text: string): string {
+  return text.replace(/\\([\\()[\]<>!|])/g, '$1');
+}
+
+/** Preserve existing inline formatting by returning all non-image text untouched. */
+export function splitInlineImages(text: string): InlineImagePart[] {
+  const pattern =
+    /(\x60+)[^\r\n]*?\1|!\[((?:\\.|[^\\\]\r\n])*)\]\([ \t]*(?:<([^>\r\n]+)>|((?:\\.|[^()\\\s]|\((?:\\.|[^()\\\s])*\))+))(?:[ \t]+(?:"([^"\r\n]*)"|'([^'\r\n]*)'))?[ \t]*\)|!\[\[([^|\]\r\n]+)(?:\|([^\]\r\n]+))?\]\]/g;
+  const parts: InlineImagePart[] = [];
+  let cursor = 0;
+
+  for (const match of text.matchAll(pattern)) {
+    const [raw, codeTicks, alt, angleSource, bareSource, doubleTitle, singleTitle, wikiSource, wikiAlt] = match;
+    if (codeTicks || (wikiSource && !WIKI_IMAGE_RE.test(wikiSource.trim()))) continue;
+
+    const index = match.index ?? 0;
+    let slashStart = index;
+    while (text[slashStart - 1] === '\\') slashStart -= 1;
+    const backslashes = index - slashStart;
+    if (backslashes % 2 === 1) continue;
+
+    const source = unescapeImageText((angleSource ?? bareSource ?? wikiSource).trim());
+    const title = doubleTitle ?? singleTitle;
+    if (index > cursor) parts.push({ type: 'text', text: text.slice(cursor, index) });
+    parts.push({
+      type: 'image',
+      image: {
+        alt: unescapeImageText((alt ?? wikiAlt ?? '').trim()),
+        source,
+        title,
+        ...classifyImage(source),
+      },
+    });
+    cursor = index + raw.length;
+  }
+
+  if (cursor < text.length) parts.push({ type: 'text', text: text.slice(cursor) });
+  return parts;
+}
+
 const SAFE_EXTERNAL_RE = /^(https?:\/\/|mailto:)/i;
 const LOCAL_PATH_RE = /^(\/|~\/|\.\.?\/|[a-zA-Z]:[\\/]|file:\/\/)/;
 const TRAILING_PUNCT_RE = /[.,;:!?'"\]。，、；：！？》】」』]+$/;

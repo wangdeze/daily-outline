@@ -91,6 +91,12 @@ export class LocalDatabase {
     return db.getAll('blocks');
   }
 
+  async readJournalRange(space: SpaceId, from = '', to = '9999-12-31'): Promise<BlockRecord[]> {
+    const db = await this.getDb();
+    const range = IDBKeyRange.bound([space, from], [space, to]);
+    return db.getAllFromIndex('blocks', 'by_space_date', range);
+  }
+
   /**
    * Atomically persists changed blocks to `blocks` and queues them in `outbox`.
    * Preserves the earliest unsynced `baseRev` if the block already has a pending outbox entry.

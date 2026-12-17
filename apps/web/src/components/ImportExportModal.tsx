@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import type { BlockRecord, SpaceId } from '../types';
+import { getPlatformAdapter } from '../platform/adapter';
 import { getTodayKey } from '../utils/date';
 import {
   buildImportPlan,
@@ -39,17 +40,6 @@ interface RawUploadedFile {
   bytes?: Uint8Array;
 }
 
-function triggerDownload(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
 export const ImportExportModal: React.FC<ImportExportModalProps> = ({
   open,
   currentSpace,
@@ -72,6 +62,7 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
   // Export state
   const [exportScope, setExportScope] = useState<ExportScope>('all');
   const [exportNotice, setExportNotice] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const dirInputRef = useRef<HTMLInputElement | null>(null);
@@ -169,6 +160,19 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
     }
   };
 
+  const saveExport = async (blob: Blob, filename: string, successMessage: string) => {
+    setExporting(true);
+    setExportNotice(null);
+    try {
+      const saved = await getPlatformAdapter().saveExportFile(blob, filename);
+      setExportNotice(saved ? successMessage : '已取消导出');
+    } catch (error) {
+      setExportNotice(error instanceof Error ? `导出失败：${error.message}` : '导出失败');
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const handleExportZip = () => {
     const { bytes, fileCount } = buildMarkdownZipBytes(allRecords, exportScope);
     if (fileCount === 0) {
@@ -178,8 +182,11 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
     const today = getTodayKey();
     const scopeLabel = exportScope === 'all' ? 'all' : exportScope;
     const blob = new Blob([bytes.buffer as ArrayBuffer], { type: 'application/zip' });
-    triggerDownload(blob, `daily-outline-${scopeLabel}-${today}.zip`);
-    setExportNotice(`已导出 ${fileCount} 天的 Markdown 文件（.zip）`);
+    void saveExport(
+      blob,
+      `daily-outline-${scopeLabel}-${today}.zip`,
+      `已导出 ${fileCount} 天的 Markdown 文件（.zip）`
+    );
   };
 
   const handleExportJson = () => {
@@ -191,8 +198,11 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
     const today = getTodayKey();
     const scopeLabel = exportScope === 'all' ? 'all' : exportScope;
     const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
-    triggerDownload(blob, `daily-outline-backup-${scopeLabel}-${today}.json`);
-    setExportNotice(`已导出完整备份（共 ${blockCount} 条块）`);
+    void saveExport(
+      blob,
+      `daily-outline-backup-${scopeLabel}-${today}.json`,
+      `已导出完整备份（共 ${blockCount} 条块）`
+    );
   };
 
   const effectiveError = parseError ?? parsedResult.error;
@@ -425,6 +435,7 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
                 type="button"
                 className="io-export-card"
                 onClick={handleExportZip}
+                disabled={exporting}
               >
                 <Archive size={18} className="io-export-icon" />
                 <div>
@@ -437,6 +448,7 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
                 type="button"
                 className="io-export-card"
                 onClick={handleExportJson}
+                disabled={exporting}
               >
                 <FileJson size={18} className="io-export-icon" />
                 <div>
@@ -446,7 +458,11 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
               </button>
             </div>
 
-            {exportNotice && <div className="io-notice">{exportNotice}</div>}
+            {(exporting || exportNotice) && (
+              <div className="io-notice" role="status">
+                {exporting ? '正在导出…' : exportNotice}
+              </div>
+            )}
 
             <div className="modal-actions">
               <button type="button" className="btn-secondary" onClick={onClose}>

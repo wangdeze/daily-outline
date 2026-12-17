@@ -1,5 +1,5 @@
 import { getPlatformAdapter, type PlatformAdapter } from '../platform/adapter';
-import type { SyncStateSnapshot } from '../types';
+import type { OutboxEntry, SyncStateSnapshot } from '../types';
 import { LocalDatabase, localDb, type RemoteBlockChange } from './db';
 
 export interface SyncResponsePayload {
@@ -20,6 +20,21 @@ type RemoteAppliedListener = () => void;
 const SYNC_DEBOUNCE_MS = 6000;
 const FALLBACK_POLL_MS = 180_000;
 const MAX_SYNC_BATCH_SIZE = 200;
+// Leave room for the sync envelope below the gateway's 5 MiB request limit.
+const MAX_BATCH_BYTES = 4 * 1024 * 1024;
+
+export function takeSyncBatch(outbox: OutboxEntry[]): OutboxEntry[] {
+  const encoder = new TextEncoder();
+  let bytes = 0;
+  const batch: OutboxEntry[] = [];
+  for (const entry of outbox) {
+    if (batch.length === MAX_SYNC_BATCH_SIZE) break;
+    bytes += encoder.encode(JSON.stringify(entry.record)).length + 1;
+    if (batch.length && bytes > MAX_BATCH_BYTES) break;
+    batch.push(entry);
+  }
+  return batch;
+}
 
 export type FlushOutcome = 'synced' | 'local' | 'offline' | 'error';
 
@@ -311,7 +326,7 @@ export class SyncEngine {
           this.db.getOutbox(),
         ]);
 
-        const batch = outbox.slice(0, MAX_SYNC_BATCH_SIZE);
+        const batch = takeSyncBatch(outbox);
         const sentQueuedAtById: Record<string, number> = {};
         const changes = batch.map((entry) => {
           sentQueuedAtById[entry.blockId] = entry.queuedAt;
@@ -373,7 +388,7 @@ export class SyncEngine {
 
         // Stop if we sent everything (or nothing was accepted to avoid infinite loops)
         if (
-          outbox.length <= MAX_SYNC_BATCH_SIZE ||
+          outbox.length <= batch.length ||
           (data.acceptedIds?.length ?? 0) === 0
         ) {
           break;

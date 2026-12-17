@@ -1007,7 +1007,8 @@ button {
   align-items: center;
   justify-content: center;
   gap: 5px;
-  padding: 5px 10px;
+  padding: 5px 6px;
+  white-space: nowrap;
   border-radius: 7px;
   border: 1px solid var(--border-soft);
   background: var(--bg-subtle);
@@ -1183,6 +1184,10 @@ button {
   display: none;
 }
 
+.mobile-history-actions {
+  display: none;
+}
+
 .mobile-sheet-backdrop {
   position: fixed;
   inset: 0;
@@ -1244,6 +1249,25 @@ button {
   .topbar-center {
     order: 3;
     width: 100%;
+  }
+
+  .sync-popover {
+    left: 50%;
+    width: min(232px, calc(100vw - 24px));
+    transform: translateX(-50%);
+  }
+
+  .mobile-history-actions {
+    display: flex;
+  }
+
+  .mobile-history-actions .sync-settings-btn {
+    min-height: 40px;
+  }
+
+  .mobile-history-actions .sync-settings-btn:disabled {
+    opacity: 0.35;
+    cursor: default;
   }
 
   .search-box {

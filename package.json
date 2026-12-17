@@ -7,6 +7,7 @@
     "preview": "npm --prefix apps/web run preview",
     "test": "npm --prefix apps/web run test",
     "build:deb": "bash scripts/build-ubuntu-deb.sh",
+    "build:windows": "npm --prefix apps/desktop run build -- --bundles nsis && node scripts/collect-windows.mjs",
     "build:apk": "bash scripts/build-android-apk.sh debug",
     "build:apk:release": "bash scripts/build-android-apk.sh release",
     "deploy:server": "bash server/scripts/deploy-prod.sh",

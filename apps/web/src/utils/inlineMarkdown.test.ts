@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   parseInlineTokens,
+  splitInlineImages,
   wrapSelectionWithPastedUrl,
 } from './inlineMarkdown';
 
@@ -77,5 +78,42 @@ describe('inlineMarkdown parser', () => {
   it('does not wrap when clipboard is not a URL', () => {
     const res = wrapSelectionWithPastedUrl('查看接口文档', 2, 6, '普通文字');
     expect(res).toBeNull();
+  });
+});
+
+describe('Markdown image tokens', () => {
+  it('keeps surrounding Markdown links and accepts labeled image URLs with balanced parentheses', () => {
+    expect(splitInlineImages('见[文档](https://docs.example) ![构建图](https://example.com/build_(1).png "结果")')).toEqual([
+      { type: 'text', text: '见[文档](https://docs.example) ' },
+      {
+        type: 'image',
+        image: {
+          alt: '构建图',
+          source: 'https://example.com/build_(1).png',
+          previewUrl: 'https://example.com/build_(1).png',
+          title: '结果',
+          kind: 'remote',
+        },
+      },
+    ]);
+  });
+
+  it('allows raster data, leaves local images as references, and never loads unsafe schemes', () => {
+    const parts = splitInlineImages(
+      '![截图](data:image/png;base64,AA==) ![](../assets/chart.png) ![[图.png|示意图]] ' +
+      '![SVG](data:image/svg+xml;base64,AA==) ![不安全](javascript:alert(1))'
+    ).filter((part) => part.type === 'image');
+    expect(parts.map(({ image }) => [image.kind, image.previewUrl, image.alt])).toEqual([
+      ['data', 'data:image/png;base64,AA==', '截图'],
+      ['local', undefined, ''],
+      ['local', undefined, '示意图'],
+      ['unsupported', undefined, 'SVG'],
+      ['unsupported', undefined, '不安全'],
+    ]);
+  });
+
+  it('does not render an image inside inline code or after an escaped exclamation point', () => {
+    const text = '\x60![图](https://example.com/x.png)\x60 \\![图](https://example.com/x.png)';
+    expect(splitInlineImages(text)).toEqual([{ type: 'text', text }]);
   });
 });

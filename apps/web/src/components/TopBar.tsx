@@ -7,12 +7,16 @@ import {
   CheckSquare,
   Cloud,
   Copy,
+  Laptop,
   Minus,
   Moon,
+  PenLine,
+  Redo2,
   RefreshCw,
   Search,
   Square,
   Sun,
+  Undo2,
   X,
 } from 'lucide-react';
 import { getPlatformAdapter } from '../platform/adapter';
@@ -30,9 +34,14 @@ interface TopBarProps {
   syncSnapshot: SyncStateSnapshot;
   saveFeedback: string | null;
   onManualSync: () => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  onUndo: () => void;
+  onRedo: () => void;
   onOpenSyncSettings: () => void;
   onOpenImportExport: () => void;
   onOpenGuide: () => void;
+  onOpenDesktopTools: (panel: 'capture' | 'api') => void;
   onOpenMobileCalendar: () => void;
   onJumpToday: () => void;
   onCreateEarlierDay: () => void;
@@ -74,9 +83,14 @@ export const TopBar: React.FC<TopBarProps> = ({
   syncSnapshot,
   saveFeedback,
   onManualSync,
+  canUndo,
+  canRedo,
+  onUndo,
+  onRedo,
   onOpenSyncSettings,
   onOpenImportExport,
   onOpenGuide,
+  onOpenDesktopTools,
   onOpenMobileCalendar,
   onJumpToday,
   onCreateEarlierDay,
@@ -173,7 +187,8 @@ export const TopBar: React.FC<TopBarProps> = ({
             className="sync-dot-btn"
             onClick={() => setPopoverOpen((v) => !v)}
             title={getSyncLabel(syncSnapshot)}
-            aria-label="查看同步状态"
+            aria-label="同步与更多操作"
+            aria-expanded={popoverOpen}
           >
             <span className={`sync-dot status-${syncSnapshot.status}`} />
           </button>
@@ -241,6 +256,44 @@ export const TopBar: React.FC<TopBarProps> = ({
                 >
                   <BookOpen size={12} />
                   <span>使用引导</span>
+                </button>
+              </div>
+              {windowControls && (
+                <div className="sync-popover-actions">
+                  <button type="button" className="sync-settings-btn" onClick={() => {
+                    setPopoverOpen(false);
+                    onOpenDesktopTools('capture');
+                  }}>
+                    <PenLine size={12} />
+                    随手记
+                  </button>
+                  <button type="button" className="sync-settings-btn" onClick={() => {
+                    setPopoverOpen(false);
+                    onOpenDesktopTools('api');
+                  }}>
+                    <Laptop size={12} />
+                    本机 API
+                  </button>
+                </div>
+              )}
+              <div className="sync-popover-actions mobile-history-actions">
+                <button
+                  type="button"
+                  className="sync-settings-btn"
+                  onClick={onUndo}
+                  disabled={!canUndo}
+                >
+                  <Undo2 size={14} aria-hidden="true" />
+                  <span>撤销</span>
+                </button>
+                <button
+                  type="button"
+                  className="sync-settings-btn"
+                  onClick={onRedo}
+                  disabled={!canRedo}
+                >
+                  <Redo2 size={14} aria-hidden="true" />
+                  <span>重做</span>
                 </button>
               </div>
             </div>

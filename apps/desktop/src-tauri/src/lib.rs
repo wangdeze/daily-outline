@@ -1,5 +1,8 @@
 use std::process::Command;
 
+mod local_api;
+mod quick_capture;
+
 #[tauri::command]
 fn open_external_url(url: String) -> Result<(), String> {
     let trimmed = url.trim();
@@ -58,8 +61,13 @@ fn window_start_dragging(window: tauri::Window) -> Result<(), String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    quick_capture::install(tauri::Builder::default())
+        .manage(local_api::LocalApi::default())
         .invoke_handler(tauri::generate_handler![
+            quick_capture::take_quick_capture_request,
+            quick_capture::quick_capture_shortcut_status,
+            local_api::configure_local_api,
+            local_api::local_api_reply,
             open_external_url,
             window_minimize,
             window_toggle_maximize,

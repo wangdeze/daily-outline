@@ -1,6 +1,8 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import type { BlockRecord, OutlineBlock, SpaceId } from '../types';
+import { splitMarkdownBlocks } from './blockMarkdown';
 import { createBlockRecord, groupRecordsByDate } from './flatTree';
+import { splitInlineImages } from './inlineMarkdown';
 import { createBlock, serializeBlocksToMarkdown } from './markdown';
 import { compareRecords, generateFreshKeys, tryNKeysBetween } from './sortKey';
 
@@ -160,11 +162,30 @@ export function parseImportedMarkdown(
   const lines = markdown.replace(/\r\n/g, '\n').split('\n');
   const roots: OutlineBlock[] = [];
   const stack: Array<{ indent: number; block: OutlineBlock }> = [];
+  const preamble: string[] = [];
   let inLogbook = false;
+  let blankLines = 0;
+
+  const preserveRichPreamble = () => {
+    const content = preamble.join('\n').trim();
+    preamble.length = 0;
+    const containsRichMarkdown = splitMarkdownBlocks(content).some(
+      (part) => part.type === 'table' || (
+        part.type === 'text' && splitInlineImages(part.text).some((inline) => inline.type === 'image')
+      )
+    );
+    if (containsRichMarkdown) roots.push(createBlock({ content, kind: 'note' }));
+  };
 
   for (const rawLine of lines) {
     const trimmed = rawLine.trim();
-    if (!trimmed) continue;
+    if (!trimmed) {
+      if (stack.length > 0) blankLines += 1;
+      else preamble.push('');
+      continue;
+    }
+    const continuationSeparator = '\n'.repeat(blankLines + 1);
+    blankLines = 0;
 
     if (trimmed === ':LOGBOOK:') {
       inLogbook = true;
@@ -194,13 +215,16 @@ export function parseImportedMarkdown(
         const continuation = stripLeadingColumns(rawLine, lastEntry.indent + 2);
         if (!LOGSEQ_PROP_RE.test(continuation.trim())) {
           lastEntry.block.content = lastEntry.block.content
-            ? `${lastEntry.block.content}\n${continuation}`
+            ? lastEntry.block.content + continuationSeparator + continuation
             : continuation;
         }
+      } else {
+        preamble.push(rawLine);
       }
       continue;
     }
 
+    if (preamble.length > 0) preserveRichPreamble();
     const indent = getIndentWidth(bulletMatch[1]);
     let rest = bulletMatch[2];
     let collapsed = false;
@@ -269,6 +293,7 @@ export function parseImportedMarkdown(
     }
     stack.push({ indent, block });
   }
+  if (preamble.length > 0) preserveRichPreamble();
 
   // Drop completely empty leaf blocks that carry no children
   const pruneEmpty = (list: OutlineBlock[]): OutlineBlock[] =>

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { OutlineBlock } from '../types';
 import { buildMonthGrid, parseDateKey } from '../utils/date';
@@ -24,9 +24,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSelectDate,
   onSelectTag,
 }) => {
-  const initialDate = parseDateKey(todayKey);
+  const initialDate = parseDateKey(selectedDate ?? todayKey);
   const [viewYear, setViewYear] = useState(initialDate.getFullYear());
   const [viewMonth, setViewMonth] = useState(initialDate.getMonth());
+  const lastSelected = useRef(selectedDate);
+
+  useEffect(() => {
+    const previous = lastSelected.current;
+    lastSelected.current = selectedDate;
+    if (!selectedDate || !previous || selectedDate === previous) return;
+    const prev = parseDateKey(previous);
+    // Leave a manually browsed month alone when today advances.
+    if (viewYear !== prev.getFullYear() || viewMonth !== prev.getMonth()) return;
+    const next = parseDateKey(selectedDate);
+    setViewYear(next.getFullYear());
+    setViewMonth(next.getMonth());
+  }, [selectedDate, viewYear, viewMonth]);
 
   const cells = useMemo(() => buildMonthGrid(viewYear, viewMonth), [viewYear, viewMonth]);
 

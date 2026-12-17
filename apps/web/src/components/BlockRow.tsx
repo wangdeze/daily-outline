@@ -1,4 +1,5 @@
-import React, { useEffect, useLayoutEffect, useRef } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import {
   Check,
   ChevronDown,
@@ -12,9 +13,21 @@ import {
 import { getPlatformAdapter } from '../platform/adapter';
 import type { OutlineBlock } from '../types';
 import {
+  checkEmbeddedImageBlock,
+  clipboardImageToMarkdown,
+  getClipboardImage,
+} from '../utils/clipboardImage';
+import {
+  hasDesktopBlockSelection,
+  isBlockSelectionPointer,
+  startDesktopBlockSelection,
+} from '../utils/desktopBlockSelection';
+import {
   parseInlineTokens,
   wrapSelectionWithPastedUrl,
 } from '../utils/inlineMarkdown';
+import { BlockMarkdown } from './BlockMarkdown';
+import '../styles/blockSelection.css';
 
 export interface BlockRowActions {
   onToggleDone: (blockId: string) => void;
@@ -78,6 +91,7 @@ function renderInlineMarkdown(
             href={token.href}
             target="_blank"
             rel="noreferrer"
+            draggable={false}
             title={token.href}
             className={`inline-link ${isNamed ? 'is-named' : ''}`}
             onClick={(e) => {
@@ -140,14 +154,18 @@ export const BlockRow: React.FC<BlockRowProps> = ({
   const isDone = isTopTask && block.done;
   const isFocused = focusedBlockId === block.id;
   const hasChildren = block.children.length > 0;
+  const hasEmbeddedImage = block.content.includes('](data:image/');
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const pointerFocusRef = useRef(false);
+  const imagePastePendingRef = useRef(false);
+  const [selectionSourceVisible, setSelectionSourceVisible] = useState(false);
 
   useLayoutEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
     el.style.height = 'auto';
     el.style.height = `${el.scrollHeight}px`;
-  }, [block.content, isFocused]);
+  }, [block.content, isFocused, selectionSourceVisible]);
 
   useEffect(() => {
     if (isFocused && textareaRef.current) {
@@ -159,6 +177,75 @@ export const BlockRow: React.FC<BlockRowProps> = ({
       }
     }
   }, [isFocused]);
+
+  const handleSelectionPointer = (event: React.PointerEvent<HTMLDivElement>) => {
+    const target = event.target;
+    if (!(target instanceof Element) || !isBlockSelectionPointer(event.nativeEvent)) return;
+    if (target.closest('[data-block-copy-ignore]')) return;
+    const content = event.currentTarget;
+
+    if (target.closest('[data-block-selectable]')) {
+      pointerFocusRef.current = true;
+      window.setTimeout(() => { pointerFocusRef.current = false; }, 0);
+      startDesktopBlockSelection(event.nativeEvent, content);
+      return;
+    }
+
+    if (target === textareaRef.current && block.content) {
+      startDesktopBlockSelection(event.nativeEvent, content, () => {
+        flushSync(() => {
+          setSelectionSourceVisible(true);
+          onFocusBlock(null);
+        });
+        const display = content.querySelector<HTMLElement>('[data-block-selectable]');
+        if (!display) {
+          setSelectionSourceVisible(false);
+          return undefined;
+        }
+        return { display, restore: () => setSelectionSourceVisible(false) };
+      });
+    }
+  };
+
+  const handlePaste = (event: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const editor = event.currentTarget;
+    const original = editor.value;
+    const { selectionStart, selectionEnd } = editor;
+    const image = getClipboardImage(event.clipboardData);
+    if (image) {
+      event.preventDefault();
+      if (imagePastePendingRef.current) {
+        actions.onNotify?.('正在处理上一张图片');
+        return;
+      }
+      imagePastePendingRef.current = true;
+      void clipboardImageToMarkdown(image)
+        .then((markdown) => {
+          if (!editor.isConnected || editor.value !== original) {
+            actions.onNotify?.('编辑内容已变化，请重新粘贴图片');
+            return;
+          }
+          const nextValue = original.slice(0, selectionStart) + markdown + original.slice(selectionEnd);
+          checkEmbeddedImageBlock(nextValue);
+          actions.onChangeContent(block.id, nextValue);
+          const cursor = selectionStart + markdown.length;
+          requestAnimationFrame(() => editor.setSelectionRange(cursor, cursor));
+        })
+        .catch((error: unknown) => {
+          actions.onNotify?.(error instanceof Error ? error.message : '图片粘贴失败');
+        })
+        .finally(() => { imagePastePendingRef.current = false; });
+      return;
+    }
+
+    const pasted = event.clipboardData.getData('text/plain');
+    const wrapped = wrapSelectionWithPastedUrl(original, selectionStart, selectionEnd, pasted);
+    if (wrapped) {
+      event.preventDefault();
+      actions.onChangeContent(block.id, wrapped.nextValue);
+      requestAnimationFrame(() => editor.setSelectionRange(wrapped.nextCursor, wrapped.nextCursor));
+    }
+  };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     const el = e.currentTarget;
@@ -284,11 +371,18 @@ export const BlockRow: React.FC<BlockRowProps> = ({
 
         <div
           className="block-content-wrap"
+          onPointerDownCapture={handleSelectionPointer}
+          onClickCapture={(event) => {
+            if (event.detail > 0 && hasDesktopBlockSelection(event.currentTarget)) {
+              event.preventDefault();
+              event.stopPropagation();
+            }
+          }}
           onClick={() => {
             if (!isFocused) onFocusBlock(block.id);
           }}
         >
-          {isFocused || block.content.length === 0 ? (
+          {!selectionSourceVisible && (isFocused || block.content.length === 0) ? (
             <textarea
               ref={textareaRef}
               rows={1}
@@ -298,7 +392,8 @@ export const BlockRow: React.FC<BlockRowProps> = ({
                   ? '输入事项，Enter 新建，Tab 缩进写进展或纪要…'
                   : '记录进展、纪要或提示词（Shift+Enter 换行）…'
               }
-              className="block-textarea"
+              className={`block-textarea${hasEmbeddedImage ? ' has-embedded-image' : ''}`}
+              wrap={hasEmbeddedImage ? 'off' : undefined}
               onFocus={() => onFocusBlock(block.id)}
               onBlur={() => {
                 setTimeout(() => {
@@ -308,33 +403,27 @@ export const BlockRow: React.FC<BlockRowProps> = ({
                 }, 0);
               }}
               onChange={(e) => actions.onChangeContent(block.id, e.target.value)}
-              onPaste={(e) => {
-                const pasted = e.clipboardData?.getData('text/plain') ?? '';
-                const el = e.currentTarget;
-                const wrapped = wrapSelectionWithPastedUrl(
-                  block.content,
-                  el.selectionStart ?? 0,
-                  el.selectionEnd ?? 0,
-                  pasted
-                );
-                if (wrapped) {
-                  e.preventDefault();
-                  actions.onChangeContent(block.id, wrapped.nextValue);
-                  requestAnimationFrame(() => {
-                    el.setSelectionRange(wrapped.nextCursor, wrapped.nextCursor);
-                  });
-                }
-              }}
+              onPaste={handlePaste}
               onKeyDown={handleKeyDown}
             />
           ) : (
             <div
-              className="block-display"
+              className={`block-display ${selectionSourceVisible ? 'block-selection-source' : ''}`}
+              data-block-selectable
               role="textbox"
               tabIndex={0}
-              onFocus={() => onFocusBlock(block.id)}
+              onFocus={(event) => {
+                if (event.target === event.currentTarget && !pointerFocusRef.current) {
+                  onFocusBlock(block.id);
+                }
+              }}
             >
-              {renderInlineMarkdown(block.content, actions.onTagClick, actions.onNotify)}
+              {selectionSourceVisible && !hasEmbeddedImage
+                ? block.content
+                : <BlockMarkdown
+                    text={block.content}
+                    renderInline={(text) => renderInlineMarkdown(text, actions.onTagClick, actions.onNotify)}
+                  />}
             </div>
           )}
 

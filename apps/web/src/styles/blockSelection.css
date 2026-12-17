@@ -1,0 +1,18 @@
+.block-selection-source {
+  width: 100%;
+}
+
+.block-textarea.has-embedded-image {
+  max-height: 160px;
+  overflow: auto;
+}
+
+[data-block-selection] :is(.journal-card-header, .journal-card-footer, .collapsed-count, .block-actions, [data-block-copy-ignore]) {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+[data-block-selection] [data-block-selectable] {
+  -webkit-user-select: text;
+  user-select: text;
+}

@@ -1,3 +1,5 @@
+import { strFromU8 } from 'fflate';
+
 export type PlatformName = 'web' | 'capacitor' | 'tauri';
 
 export interface DesktopWindowControls {
@@ -14,6 +16,7 @@ export interface PlatformAdapter {
   getAuthToken(): Promise<string | null>;
   setAuthToken(token: string | null): Promise<void>;
   openExternalUrl(url: string): Promise<void>;
+  saveExportFile(blob: Blob, filename: string): Promise<boolean>;
   isOnline(): boolean;
   onOnlineChange(cb: (online: boolean) => void): () => void;
   onForeground(cb: () => void): () => void;
@@ -26,6 +29,13 @@ interface CapacitorWindow extends Window {
   Capacitor?: {
     isNativePlatform?: () => boolean;
     Plugins?: {
+      DocumentExport?: {
+        saveFile(options: {
+          filename: string;
+          mimeType: string;
+          base64: string;
+        }): Promise<{ saved: boolean }>;
+      };
       Preferences?: {
         get: (opts: { key: string }) => Promise<{ value: string | null }>;
         set: (opts: { key: string; value: string }) => Promise<void>;
@@ -70,6 +80,12 @@ export function getDefaultDeviceName(): string {
   return 'Web-Client';
 }
 
+export async function invokeDesktop<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+  const invoke = (window as CapacitorWindow).__TAURI_INTERNALS__?.invoke;
+  if (!invoke) throw new Error('桌面接口不可用');
+  return (await invoke(command, args)) as T;
+}
+
 function createRuntimeAdapter(): PlatformAdapter {
   const name = detectPlatformName();
   const capPlugins =
@@ -77,39 +93,29 @@ function createRuntimeAdapter(): PlatformAdapter {
       ? (window as CapacitorWindow).Capacitor?.Plugins
       : undefined;
 
-  const invokeTauri = async <T = void>(
-    cmd: string,
-    args?: Record<string, unknown>
-  ): Promise<T | undefined> => {
-    if (typeof window === 'undefined') return undefined;
-    const invoke = (window as CapacitorWindow).__TAURI_INTERNALS__?.invoke;
-    if (!invoke) return undefined;
-    return (await invoke(cmd, args)) as T;
-  };
-
   const windowControls: DesktopWindowControls | null =
     name === 'tauri'
       ? {
           async minimize() {
-            await invokeTauri('window_minimize').catch(() => {});
+            await invokeDesktop('window_minimize').catch(() => {});
           },
           async toggleMaximize() {
-            const res = await invokeTauri<boolean>('window_toggle_maximize').catch(
+            const res = await invokeDesktop<boolean>('window_toggle_maximize').catch(
               () => false
             );
             return Boolean(res);
           },
           async isMaximized() {
-            const res = await invokeTauri<boolean>('window_is_maximized').catch(
+            const res = await invokeDesktop<boolean>('window_is_maximized').catch(
               () => false
             );
             return Boolean(res);
           },
           async close() {
-            await invokeTauri('window_close').catch(() => {});
+            await invokeDesktop('window_close').catch(() => {});
           },
           async startDragging() {
-            await invokeTauri('window_start_dragging').catch(() => {});
+            await invokeDesktop('window_start_dragging').catch(() => {});
           },
         }
       : null;
@@ -168,6 +174,30 @@ function createRuntimeAdapter(): PlatformAdapter {
         }
       }
       window.open(url, '_blank', 'noopener,noreferrer');
+    },
+
+    async saveExportFile(blob: Blob, filename: string): Promise<boolean> {
+      if (name === 'capacitor') {
+        const documentExport = capPlugins?.DocumentExport;
+        if (!documentExport) throw new Error('当前版本无法打开系统文件保存界面');
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        const { saved } = await documentExport.saveFile({
+          filename,
+          mimeType: blob.type.split(';', 1)[0],
+          base64: btoa(strFromU8(bytes, true)),
+        });
+        return saved;
+      }
+
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = filename;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      return true;
     },
 
     isOnline(): boolean {

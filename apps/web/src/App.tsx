@@ -1,7 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUp } from 'lucide-react';
-import type { BlockRecord, OutlineBlock, SpaceId, SyncStateSnapshot } from './types';
+import type { BlockKind, BlockRecord, OutlineBlock, SpaceId, SyncStateSnapshot } from './types';
 import { addDays, getTodayKey } from './utils/date';
+import { useToday } from './utils/useToday';
+import { getPlatformAdapter } from './platform/adapter';
+import { DesktopTools } from './components/DesktopTools';
 import {
   appendTopLevelBlock,
   enterKeyFlat,
@@ -38,16 +41,20 @@ import { ImportExportModal } from './components/ImportExportModal';
 import { MobileKeyboardBar } from './components/MobileKeyboardBar';
 import type { BlockRowActions } from './components/BlockRow';
 
+type HistoryOptions = { coalesceKey?: string; focusAfter?: string | null };
+
 export const App: React.FC = () => {
-  const todayKey = useMemo(() => getTodayKey(), []);
+  const todayKey = useToday();
+  const desktop = getPlatformAdapter().name === 'tauri';
+  const [panel, setPanel] = useState<'capture' | 'api' | null>(null);
 
   const [space, setSpace] = useState<SpaceId>('work');
   const [allRecords, setAllRecords] = useState<BlockRecord[]>([]);
   const recordsRef = useRef<BlockRecord[]>([]);
 
   const [openDatesBySpace, setOpenDatesBySpace] = useState<Record<SpaceId, string[]>>({
-    work: [todayKey],
-    life: [todayKey],
+    work: [],
+    life: [],
   });
 
   const [loading, setLoading] = useState(true);
@@ -57,7 +64,8 @@ export const App: React.FC = () => {
 
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTag, setActiveTag] = useState<string | null>(null);
-  const [selectedDate, setSelectedDate] = useState<string | null>(todayKey);
+  // A null selection follows today. Explicit calendar selections stay put overnight.
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [focusedBlockId, setFocusedBlockId] = useState<string | null>(null);
   const focusedBlockIdRef = useRef<string | null>(null);
   focusedBlockIdRef.current = focusedBlockId;
@@ -143,7 +151,7 @@ export const App: React.FC = () => {
       unsubRemote();
       syncEngine.stop();
     };
-  }, [todayKey, reloadFromDb]);
+  }, [reloadFromDb]);
 
   const handleSwitchSpace = useCallback(
     (nextSpace: SpaceId) => {
@@ -155,9 +163,9 @@ export const App: React.FC = () => {
       setFocusedBlockId(null);
       setSearchQuery('');
       setActiveTag(null);
-      setSelectedDate(todayKey);
+      setSelectedDate(null);
     },
-    [todayKey]
+    []
   );
 
   const showSaveFeedback = useCallback((msg: string) => {
@@ -241,6 +249,12 @@ export const App: React.FC = () => {
 
       const lowerKey = e.key.toLowerCase();
       const mod = e.ctrlKey || e.metaKey;
+      if (panel) return;
+      if (desktop && mod && e.altKey && !e.shiftKey && e.code === 'KeyN') {
+        e.preventDefault();
+        setPanel('capture');
+        return;
+      }
 
       if (mod && !e.altKey && (lowerKey === 'z' || lowerKey === 'y')) {
         if (syncModalOpen || importExportOpen || welcomeOpen) return;
@@ -293,6 +307,8 @@ export const App: React.FC = () => {
     syncModalOpen,
     importExportOpen,
     welcomeOpen,
+    desktop,
+    panel,
   ]);
 
   // Derived journals tree map for the active space
@@ -321,19 +337,9 @@ export const App: React.FC = () => {
       .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
   }, [journals]);
 
-  const mutateDay = useCallback(
-    (
-      dateKey: string,
-      mutator: (dayRecords: BlockRecord[]) => FlatMutationResult,
-      historyOpts?: { coalesceKey?: string; focusAfter?: string | null }
-    ): FlatMutationResult => {
+  const showMutation = useCallback(
+    (result: FlatMutationResult, historyOpts?: HistoryOptions) => {
       const currentAll = recordsRef.current;
-      const dayRecords = currentAll.filter(
-        (r) => r.space === space && r.dateKey === dateKey
-      );
-      const result = mutator(dayRecords);
-      if (result.changed.length === 0) return result;
-
       const focusBefore = focusedBlockIdRef.current;
       const focusAfter =
         historyOpts?.focusAfter !== undefined
@@ -365,18 +371,43 @@ export const App: React.FC = () => {
 
       recordsRef.current = nextAll;
       setAllRecords(nextAll);
+    },
+    [space]
+  );
 
+  const mutateDay = useCallback(
+    (
+      dateKey: string,
+      mutator: (dayRecords: BlockRecord[]) => FlatMutationResult,
+      historyOpts?: HistoryOptions
+    ): FlatMutationResult => {
+      const dayRecords = recordsRef.current.filter(
+        (r) => r.space === space && r.dateKey === dateKey
+      );
+      const result = mutator(dayRecords);
+      if (result.changed.length === 0) return result;
+      showMutation(result, historyOpts);
       void localDb.applyLocalChanges(result.changed).then(() => {
         syncEngine.notifyLocalEdit();
       });
 
       return result;
     },
-    [space]
+    [space, showMutation]
   );
 
+  const saveCapture = async (content: string, kind: BlockKind) => {
+    const date = getTodayKey();
+    const day = recordsRef.current.filter((r) => r.space === space && r.dateKey === date);
+    const result = appendTopLevelBlock(day, space, date, { content, kind });
+    await localDb.applyLocalChanges(result.changed);
+    showMutation(result, { focusAfter: null });
+    syncEngine.notifyLocalEdit();
+    showSaveFeedback('已记入今天');
+  };
+
   const scrollToDate = useCallback((dateKey: string) => {
-    setSelectedDate(dateKey);
+    setSelectedDate(dateKey === getTodayKey() ? null : dateKey);
     requestAnimationFrame(() => {
       const el = document.getElementById(`journal-${dateKey}`);
       el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -586,9 +617,14 @@ export const App: React.FC = () => {
         syncSnapshot={syncSnapshot}
         saveFeedback={saveFeedback}
         onManualSync={() => void handleManualSaveAndSync()}
+        canUndo={historyRef.current[space].past.length > 0}
+        canRedo={historyRef.current[space].future.length > 0}
+        onUndo={handleUndo}
+        onRedo={handleRedo}
         onOpenSyncSettings={() => setSyncModalOpen(true)}
         onOpenImportExport={() => setImportExportOpen(true)}
         onOpenGuide={() => setWelcomeOpen(true)}
+        onOpenDesktopTools={setPanel}
         onOpenMobileCalendar={() => setMobileCalendarOpen(true)}
         onJumpToday={() => ensureAndJumpDate(todayKey)}
         onCreateEarlierDay={handleCreateEarlierDay}
@@ -622,7 +658,7 @@ export const App: React.FC = () => {
           <Sidebar
             key={space}
             todayKey={todayKey}
-            selectedDate={selectedDate}
+            selectedDate={selectedDate ?? todayKey}
             journals={journals}
             allTags={allTags}
             activeTag={activeTag}
@@ -648,7 +684,7 @@ export const App: React.FC = () => {
             <Sidebar
               key={`mobile-${space}`}
               todayKey={todayKey}
-              selectedDate={selectedDate}
+              selectedDate={selectedDate ?? todayKey}
               journals={journals}
               allTags={allTags}
               activeTag={activeTag}
@@ -704,6 +740,16 @@ export const App: React.FC = () => {
         }}
         onDismiss={handleDismissKeyboard}
       />
+
+      {desktop && !loading && (
+        <DesktopTools
+          space={space}
+          today={todayKey}
+          panel={panel}
+          onPanel={setPanel}
+          onCapture={saveCapture}
+        />
+      )}
 
       <SyncModal
         open={syncModalOpen}
